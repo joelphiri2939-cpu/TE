@@ -41,6 +41,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed
     <label for="question">Question</label><textarea id="question">State two functions of the roots of a plant.</textarea>
     <label for="maxMarks">Maximum marks</label><input id="maxMarks" type="number" min="0" max="100" value="2">
     <label for="guide">Teacher's marking guide</label><textarea id="guide">Award 1 mark for absorbing water and mineral salts. Award 1 mark for anchoring the plant in the soil. Accept equivalent wording. Maximum 2 marks.</textarea>
+    <label for="points">Marking points (recommended: one per line as <code>marks | point</code>)</label><textarea id="points">1 | Absorbs water and mineral salts from the soil
+1 | Anchors or holds the plant firmly in the soil</textarea>
     <label for="answer">Pupil's answer</label><textarea id="answer">Roots take in water from the soil and hold the plant firmly so it does not fall over.</textarea>
     <button id="testBtn" class="primary" disabled>Run local marking test</button>
   </section>
@@ -92,7 +94,7 @@ testBtn.addEventListener('click',()=>{
   const maxMarks=Number(document.getElementById('maxMarks').value);
   if(!Number.isFinite(maxMarks)||maxMarks<0){setStatus('Maximum marks must be a valid non-negative number.');return;}
   testBtn.disabled=true;outputEl.textContent='Running marking inference locally…';
-  worker.postMessage({type:'grade',payload:{subject:document.getElementById('subject').value,level:document.getElementById('level').value,question:document.getElementById('question').value,maxMarks,markingGuide:document.getElementById('guide').value,studentAnswer:document.getElementById('answer').value}});
+  worker.postMessage({type:'grade',payload:{subject:document.getElementById('subject').value,level:document.getElementById('level').value,question:document.getElementById('question').value,maxMarks,markingGuide:document.getElementById('guide').value,markingPoints:document.getElementById('points').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf('|');return i>0&&Number.isFinite(Number(l.slice(0,i)))?{marks:Number(l.slice(0,i)),text:l.slice(i+1).trim()}:{marks:1,text:l};}),studentAnswer:document.getElementById('answer').value}});
 });
 </script>
 </body>
