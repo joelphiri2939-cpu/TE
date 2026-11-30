@@ -54,7 +54,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed
 <script type="module">
 const statusEl=document.getElementById('status'),bar=document.getElementById('bar'),loadBtn=document.getElementById('loadBtn'),testBtn=document.getElementById('testBtn'),outputEl=document.getElementById('output'),runtimeEl=document.getElementById('runtime');
 const worker=new Worker('./ui/automark-model-worker.js',{type:'module'});
-let loaded=false,loading=false;
+let loaded=false,loading=false,cpuMode=false;
+try{cpuMode=localStorage.getItem('automark-cpu-ok')==='1';}catch(e){}
 function setStatus(message){statusEl.textContent=message;}
 async function requestPersistentStorage(){
   if(!navigator.storage)return 'Persistent storage API unavailable; browser cache is still enabled.';
@@ -77,6 +78,7 @@ worker.onmessage=({data})=>{
     runtimeEl.textContent='Runtime: '+data.runtime.device.toUpperCase()+' · quantization: '+data.runtime.dtype+' · approximate model file: '+data.runtime.approximateModelSize;
   }
   if(data.type==='result'){outputEl.textContent=data.text||'No marking result was returned.';testBtn.disabled=false;}
+  if(data.type==='fallback'){loading=false;loaded=false;cpuMode=true;try{localStorage.setItem('automark-cpu-ok','1');}catch(e){}loadBtn.disabled=false;loadBtn.textContent='Download/load CPU version ('+data.size+')';testBtn.disabled=true;setStatus('GPU mode is not usable here: '+data.reason+'\nCPU mode uses a different model file of about '+data.size+'. Nothing has been downloaded yet. Tap the button below only if you accept that download.');}
   if(data.type==='error'){loading=false;setStatus('Error: '+data.message);loadBtn.disabled=false;loadBtn.textContent='Retry loading model';testBtn.disabled=!loaded;outputEl.textContent='The model test did not complete. See the status above.';}
 };
 worker.onerror=(event)=>{loading=false;setStatus('Worker error: '+(event.message||'Unknown worker error'));loadBtn.disabled=false;testBtn.disabled=!loaded;};
@@ -84,7 +86,7 @@ loadBtn.addEventListener('click',async()=>{
   if(loading)return;loading=true;loadBtn.disabled=true;testBtn.disabled=true;bar.style.width='0%';
   const storageMessage=await requestPersistentStorage();
   setStatus(storageMessage+' Checking the saved model cache. If files are present, they should load without a fresh model download.');
-  worker.postMessage({type:'load'});
+  worker.postMessage({type:'load',forceDevice:cpuMode?'wasm':undefined});
 });
 testBtn.addEventListener('click',()=>{
   const maxMarks=Number(document.getElementById('maxMarks').value);
