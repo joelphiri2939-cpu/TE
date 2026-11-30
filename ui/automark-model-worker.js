@@ -36,6 +36,23 @@ async function chooseRuntime(force){
     return {...GPU};
   }catch(e){if(e&&e.fallback)throw e;throw needCpuConsent('The WebGPU check failed.');}
 }
+async function runModel(input,opts){
+  try{return await generator(input,opts);}
+  catch(e){
+    if(runtime&&runtime.device==='webgpu'&&/webgpu|ortrun/i.test(String(e&&e.message))){
+      try{await generator.dispose?.();}catch(_){}
+      generator=null;
+      throw needCpuConsent('GPU marking failed on this device ('+String(e.message).slice(0,100)+').');
+    }
+    throw e;
+  }
+}
+function textOf(output){
+  const g=Array.isArray(output)?output[0]?.generated_text:output?.generated_text;
+  if(typeof g==='string')return g;
+  if(Array.isArray(g)){const a=[...g].reverse().find(i=>i&&i.role==='assistant');return typeof a?.content==='string'?a.content:'';}
+  return g&&typeof g.content==='string'?g.content:'';
+}
 self.onmessage=async(event)=>{
   const message=event.data||{};
   try{
@@ -64,15 +81,30 @@ self.onmessage=async(event)=>{
       const {subject,level,question,maxMarks,markingGuide,studentAnswer}=message.payload||{};
       const maximum=Number(maxMarks);
       if(!Number.isFinite(maximum)||maximum<0||maximum>100)throw new Error('Maximum marks must be between 0 and 100.');
-      if(!String(question||'').trim()||!String(markingGuide||'').trim())throw new Error('Enter both the question and teacher marking guide.');
+      const points=Array.isArray((message.payload||{}).markingPoints)?message.payload.markingPoints.filter(p=>p&&String(p.text||'').trim()&&Number(p.marks)>0):[];
+      if(!String(question||'').trim()||(!points.length&&!String(markingGuide||'').trim()))throw new Error('Enter the question and either marking points or a marking guide.');
       if(!String(studentAnswer||'').trim()){
         self.postMessage({type:'result',text:JSON.stringify({score:0,max_score:maximum,rationale:'The pupil answer is blank.',evidence:'No answer supplied.',needs_teacher_review:false,flags:['blank_answer']},null,2),runtime});return;
+      }
+      if(points.length){
+        // Small-model-friendly mode: one short YES/NO check per marking point; the score is added up in code.
+        let score=0;const lines=[],flags=[];
+        for(const p of points){
+          const msgs=[{role:'system',content:'You check whether a pupil answer states one marking point. Equivalent wording counts. Reply with one word only: YES or NO.'},
+            {role:'user',content:'Marking point: '+p.text+'\nPupil answer: '+studentAnswer+'\nDoes the pupil answer state this marking point?'}];
+          const verdict=textOf(await runModel(msgs,{max_new_tokens:3,do_sample:false,return_full_text:false})).trim();
+          if(/^\W*yes/i.test(verdict)){score+=Number(p.marks);lines.push('Awarded '+p.marks+' for: '+p.text+'.');}
+          else if(/^\W*no/i.test(verdict))lines.push('Not awarded: '+p.text+'.');
+          else{lines.push('Unclear reply for: '+p.text+' (no mark given).');flags.push('unclear_model_reply');}
+        }
+        if(points.reduce((s,p)=>s+Number(p.marks),0)!==maximum)flags.push('points_total_differs_from_max');
+        score=Math.min(score,maximum);
+        self.postMessage({type:'result',valid:true,runtime,text:JSON.stringify({score,max_score:maximum,rationale:lines.join(' '),evidence:'Per-point YES/NO check of the pupil answer.',needs_teacher_review:true,flags},null,2)});return;
       }
       const system=[
         'You are a careful school examination marking assistant. Mark ONE pupil answer using ONLY the supplied teacher marking guide.',
         'Identify each distinct marking point satisfied by the pupil. Award marks only for points supported by the answer. Accept equivalent wording.',
-        'Do not confuse the subject name with the answer. Do not output subject names, class labels, or unrelated lists.',
-        'For this question, judge the meaning, not exact wording. Do not add facts the pupil did not state.',
+                'For this question, judge the meaning, not exact wording. Do not add facts the pupil did not state.',
         'Return exactly one JSON object and nothing else. Do not write Markdown fences or repeat the question.',
         'Required JSON keys: score (number), max_score (number), rationale (string), evidence (string), needs_teacher_review (boolean), flags (array of strings).',
         'The score must be between 0 and max_score. max_score must equal the supplied maximum.'
@@ -90,16 +122,9 @@ self.onmessage=async(event)=>{
       // template itself; manually templating to a string and tokenizing that string
       // again can add special tokens twice and confuse instruction-following.
       const messages=[{role:'system',content:system},{role:'user',content:user}];
-      let output;
-      try{output=await generator(messages,{max_new_tokens:180,do_sample:false,repetition_penalty:1.05,return_full_text:false});}
-      catch(e){
-        if(runtime&&runtime.device==='webgpu'&&/webgpu|ortrun/i.test(String(e&&e.message))){
-          try{await generator.dispose?.();}catch(_){}
-          generator=null;
-          self.postMessage({type:'fallback',reason:'GPU marking failed on this device ('+String(e.message).slice(0,100)+').',size:WASM.approximateModelSize});return;
-        }
-        throw e;
-      }
+      // Prefill the reply with the start of the JSON so a 0.5B model cannot just echo the prompt.
+      const prompt=generator.tokenizer.apply_chat_template(messages,{tokenize:false,add_generation_prompt:true})+'{"score":';
+      const output=await runModel(prompt,{max_new_tokens:140,do_sample:false,return_full_text:false});
       const generated=Array.isArray(output)?output[0]?.generated_text:output?.generated_text;
       let raw='';
       if(typeof generated==='string')raw=generated;
@@ -109,6 +134,7 @@ self.onmessage=async(event)=>{
       }else if(generated&&typeof generated==='object'){
         raw=typeof generated.content==='string'?generated.content:'';
       }else raw=String(generated??'');
+      raw='{"score":'+raw;
       const checked=extractMarkingJSON(raw,maximum);
       if(!checked.valid){
         self.postMessage({type:'result',text:'MARKING FAILED — NO SCORE ACCEPTED\n'+checked.reason+'\n\nRaw model response:\n'+(raw||'[empty response]'),runtime,valid:false});return;
