@@ -6,40 +6,33 @@
 <title>TeachMate AutoMark — Local Model Lab</title>
 <style>
 :root{--green:#0f6a48;--dark:#0a4d34;--bg:#f4f7f6;--card:#fff;--ink:#1a2b25;--muted:#5c6b65;--border:#dce5e0;--red:#a93226}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{background:var(--green);color:#fff;padding:18px max(16px,calc((100% - 760px)/2))}
-main{max-width:760px;margin:20px auto;padding:0 14px 50px}
-.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 2px 8px #00000008}
-h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 10px;color:var(--dark)}
-p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
+main{max-width:760px;margin:20px auto;padding:0 14px 50px}.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px;box-shadow:0 2px 8px #00000008}
+h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 10px;color:var(--dark)}p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
 .notice{background:#fff4d9;border:1px solid #f0d48a;padding:12px;border-radius:10px;font-size:13px}
 label{display:block;font-weight:650;font-size:13px;margin:12px 0 5px}
-input,textarea,select{width:100%;padding:11px;border:1px solid var(--border);border-radius:9px;font:inherit;background:white;color:var(--ink)}
-textarea{min-height:90px;resize:vertical}
-button{border:0;border-radius:9px;padding:12px 15px;font:inherit;font-weight:700;cursor:pointer}
-button:disabled{opacity:.55;cursor:not-allowed}
-.primary{background:var(--green);color:white;width:100%}.secondary{background:#eaf1ed;color:var(--dark);width:100%;margin-top:8px}
+input,textarea{width:100%;padding:11px;border:1px solid var(--border);border-radius:9px;font:inherit;background:white;color:var(--ink)}
+textarea{min-height:90px;resize:vertical}button{border:0;border-radius:9px;padding:12px 15px;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55;cursor:not-allowed}.primary{background:var(--green);color:white;width:100%}
 .status{padding:11px;background:#edf3ef;border-radius:9px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
-.progress{height:8px;background:#e3eae6;border-radius:20px;overflow:hidden;margin-top:8px}
-.progress>div{height:100%;width:0;background:var(--green);transition:width .2s}
+.progress{height:8px;background:#e3eae6;border-radius:20px;overflow:hidden;margin-top:8px}.progress>div{height:100%;width:0;background:var(--green);transition:width .2s}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed;padding:14px;border-radius:10px;min-height:60px}
-.small{font-size:12px}.hidden{display:none!important}
+.small{font-size:12px}
 </style>
 </head>
 <body>
 <header><h1>TeachMate AutoMark — Local Model Lab</h1><div class="small">Experimental local marking model · not connected to live AutoMark</div></header>
 <main>
   <section class="card">
-    <div class="notice"><strong>Test environment only.</strong> This page does not change the live AutoMark workflow and does not save marks to Firebase. Use fictional or anonymised examples while testing. The model weights are downloaded from Hugging Face; marking inference runs in this browser after loading.</div>
-    <h2 style="margin-top:16px">1. Download and load the model</h2>
-    <p class="muted">Model: Qwen2.5-0.5B-Instruct (ONNX). First download is large. The browser cache is enabled so later visits can reuse downloaded files, subject to browser storage limits and eviction.</p>
-    <button id="loadBtn" class="primary">Download model and load locally</button>
-    <div id="status" class="status" role="status" aria-live="polite">Model not loaded.</div>
+    <div class="notice"><strong>Test environment only.</strong> This page does not change the live AutoMark workflow and does not save marks to Firebase. Use fictional or anonymised examples. Model files are downloaded once and reused from this browser's Cache Storage when available.</div>
+    <h2 style="margin-top:16px">1. Load the model on this device</h2>
+    <p class="muted">Model: Qwen2.5-0.5B-Instruct (ONNX). The first load needs internet and downloads the model. Later loads should reuse the saved browser cache instead of downloading it again. Keep using the same browser and do not clear this site's storage.</p>
+    <button id="loadBtn" class="primary">Load model from this device</button>
+    <div id="status" class="status" role="status" aria-live="polite">Model not loaded in this tab. Check saved model files when you load.</div>
     <div class="progress"><div id="bar"></div></div>
     <div id="runtime" class="muted small" style="margin-top:8px"></div>
   </section>
-
   <section class="card">
     <h2>2. Test one marking decision</h2>
     <p class="muted">Enter a question, its marking guide, and one pupil answer. The model returns a provisional score and rationale for teacher inspection.</p>
@@ -51,85 +44,53 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed
     <label for="answer">Pupil's answer</label><textarea id="answer">Roots take in water from the soil and hold the plant firmly so it does not fall over.</textarea>
     <button id="testBtn" class="primary" disabled>Run local marking test</button>
   </section>
-
   <section class="card">
     <h2>3. Model output</h2>
     <p class="muted">This is an experiment, not an approved mark. Compare the result with a teacher's judgement.</p>
     <pre id="output">No test run yet.</pre>
   </section>
-
-  <p class="muted small">Privacy note: the entered test text is sent to the local model worker in this browser, not to the AutoMark backend. The browser downloads model files and the Transformers.js runtime from their public hosts. Do not use real pupil-identifying information during this experiment.</p>
+  <p class="muted small">Privacy note: test text is sent to the local model worker in this browser, not to the AutoMark backend. Model and runtime files are downloaded from their public hosts. Browser storage can still be removed by the user or the operating system; no website can guarantee recovery after site data is cleared.</p>
 </main>
 <script type="module">
-const statusEl = document.getElementById('status');
-const bar = document.getElementById('bar');
-const loadBtn = document.getElementById('loadBtn');
-const testBtn = document.getElementById('testBtn');
-const outputEl = document.getElementById('output');
-const runtimeEl = document.getElementById('runtime');
-const worker = new Worker('./ui/automark-model-worker.js', { type: 'module' });
-let loaded = false;
-
-function setStatus(message){ statusEl.textContent = message; }
-worker.onmessage = ({data}) => {
-  if(data.type === 'status') setStatus(data.message);
-  if(data.type === 'progress'){
-    const p = data.progress || {};
-    const label = p.file || p.name || 'Model asset';
-    const pct = p.progress == null ? '' : ` — ${Math.round(p.progress)}%`;
-    setStatus(`Downloading/loading: ${label}${pct}`);
-    if(p.progress != null) bar.style.width = `${Math.max(0,Math.min(100,p.progress))}%`;
+const statusEl=document.getElementById('status'),bar=document.getElementById('bar'),loadBtn=document.getElementById('loadBtn'),testBtn=document.getElementById('testBtn'),outputEl=document.getElementById('output'),runtimeEl=document.getElementById('runtime');
+const worker=new Worker('./ui/automark-model-worker.js',{type:'module'});
+let loaded=false,loading=false;
+function setStatus(message){statusEl.textContent=message;}
+async function requestPersistentStorage(){
+  if(!navigator.storage)return 'Persistent storage API unavailable; browser cache is still enabled.';
+  let persisted=false;
+  try{if(navigator.storage.persisted)persisted=await navigator.storage.persisted();if(!persisted&&navigator.storage.persist)persisted=await navigator.storage.persist();}catch(e){}
+  let usage='';
+  try{const estimate=await navigator.storage.estimate();if(Number.isFinite(estimate.usage)&&Number.isFinite(estimate.quota)){usage=' Storage used: '+(estimate.usage/1048576).toFixed(0)+' MB of '+(estimate.quota/1048576).toFixed(0)+' MB.';}}catch(e){}
+  return (persisted?'Persistent storage permission granted.':'Persistent storage not granted; browser may evict cached files.')+usage;
+}
+worker.onmessage=({data})=>{
+  if(data.type==='status')setStatus(data.message);
+  if(data.type==='progress'){
+    const p=data.progress||{},label=p.file||p.name||'Model asset',pct=p.progress==null?'':' — '+Math.round(p.progress)+'%';
+    setStatus((p.status==='done'?'Loaded from cache/downloaded: ':'Loading cached/downloaded file: ')+label+pct);
+    if(p.progress!=null)bar.style.width=Math.max(0,Math.min(100,p.progress))+'%';
   }
-  if(data.type === 'loaded'){
-    loaded = true;
-    loadBtn.disabled = true;
-    loadBtn.textContent = 'Model loaded in this session';
-    testBtn.disabled = false;
-    bar.style.width = '100%';
-    setStatus('Model loaded. You can now run a local marking test.');
-    runtimeEl.textContent = `Runtime: ${data.runtime.device.toUpperCase()} · quantization: ${data.runtime.dtype} · approximate model file: ${data.runtime.approximateModelSize}`;
+  if(data.type==='loaded'){
+    loaded=true;loading=false;loadBtn.disabled=false;loadBtn.textContent='Model ready — load again if needed';testBtn.disabled=false;bar.style.width='100%';
+    setStatus('Model loaded and ready. Cached model files will be reused on the next visit when browser storage is retained.');
+    runtimeEl.textContent='Runtime: '+data.runtime.device.toUpperCase()+' · quantization: '+data.runtime.dtype+' · approximate model file: '+data.runtime.approximateModelSize;
   }
-  if(data.type === 'result'){
-    outputEl.textContent = data.text || '(The model returned an empty response.)';
-    testBtn.disabled = false;
-  }
-  if(data.type === 'error'){
-    setStatus('Error: ' + data.message);
-    loadBtn.disabled = false;
-    testBtn.disabled = !loaded;
-    outputEl.textContent = 'The model test did not complete. See the status above.';
-  }
+  if(data.type==='result'){outputEl.textContent=data.text||'No marking result was returned.';testBtn.disabled=false;}
+  if(data.type==='error'){loading=false;setStatus('Error: '+data.message);loadBtn.disabled=false;loadBtn.textContent='Retry loading model';testBtn.disabled=!loaded;outputEl.textContent='The model test did not complete. See the status above.';}
 };
-worker.onerror = (event) => {
-  setStatus('Worker error: ' + (event.message || 'Unknown worker error'));
-  loadBtn.disabled = false;
-  testBtn.disabled = !loaded;
-};
-
-loadBtn.addEventListener('click', () => {
-  loadBtn.disabled = true;
-  setStatus('Starting model download. Keep this page open until loading finishes.');
+worker.onerror=(event)=>{loading=false;setStatus('Worker error: '+(event.message||'Unknown worker error'));loadBtn.disabled=false;testBtn.disabled=!loaded;};
+loadBtn.addEventListener('click',async()=>{
+  if(loading)return;loading=true;loadBtn.disabled=true;testBtn.disabled=true;bar.style.width='0%';
+  const storageMessage=await requestPersistentStorage();
+  setStatus(storageMessage+' Checking the saved model cache. If files are present, they should load without a fresh model download.');
   worker.postMessage({type:'load'});
 });
-testBtn.addEventListener('click', () => {
-  const maxMarks = Number(document.getElementById('maxMarks').value);
-  if(!Number.isFinite(maxMarks) || maxMarks < 0){
-    setStatus('Maximum marks must be a valid non-negative number.');
-    return;
-  }
-  testBtn.disabled = true;
-  outputEl.textContent = 'Running inference locally…';
-  worker.postMessage({
-    type:'grade',
-    payload:{
-      subject:document.getElementById('subject').value,
-      level:document.getElementById('level').value,
-      question:document.getElementById('question').value,
-      maxMarks,
-      markingGuide:document.getElementById('guide').value,
-      studentAnswer:document.getElementById('answer').value
-    }
-  });
+testBtn.addEventListener('click',()=>{
+  const maxMarks=Number(document.getElementById('maxMarks').value);
+  if(!Number.isFinite(maxMarks)||maxMarks<0){setStatus('Maximum marks must be a valid non-negative number.');return;}
+  testBtn.disabled=true;outputEl.textContent='Running marking inference locally…';
+  worker.postMessage({type:'grade',payload:{subject:document.getElementById('subject').value,level:document.getElementById('level').value,question:document.getElementById('question').value,maxMarks,markingGuide:document.getElementById('guide').value,studentAnswer:document.getElementById('answer').value}});
 });
 </script>
 </body>

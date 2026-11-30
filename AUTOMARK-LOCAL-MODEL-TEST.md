@@ -3,30 +3,30 @@
 This is an isolated proof-of-concept. It does not replace or modify the live AutoMark workflow.
 
 ## Model under test
-
 - Model: `onnx-community/Qwen2.5-0.5B-Instruct`
 - Runtime: Transformers.js 4.3.2 + ONNX Runtime
-- WebGPU path: `q4f16` (model file approximately 483 MB)
-- WASM/CPU path: `q4` (model file approximately 786 MB)
-- Model files are fetched from Hugging Face on demand, not committed to this Git repository.
-- Transformers.js browser caching is enabled. Browser storage may still be cleared or evicted.
+- WebGPU path: `q4f16` (approx. 483 MB model file)
+- WASM/CPU path: `q4` (approx. 786 MB model file)
+- Model files are fetched from Hugging Face, not committed to this repository.
+
+## Cache behaviour
+- Transformers.js browser Cache API and WASM caching are enabled.
+- The cache key is fixed as `teachmate-automark-qwen25-05b-v1`.
+- The page requests persistent browser storage before model loading where supported.
+- After the first successful download, subsequent loads in the same browser and same site origin should reuse cached files.
+- Clearing browser/site data, using another browser, changing the site origin, or browser storage eviction can still remove the cache. Persistent storage permission reduces eviction risk but is not an absolute guarantee.
+- The page now says "Load model from this device"; the worker checks the cache before fetching missing files.
+
+## Marking response validation
+The worker asks for a single JSON marking object and validates the score, maximum, and rationale. If the model produces unrelated text (for example, repeated subject names) or invalid JSON, the page reports a marking failure and does not accept a score. This prevents nonsense output from being mistaken for a mark; it does not guarantee that every valid model mark is academically correct.
 
 ## Test page
+Open `automark-model-lab.html` from the deployed TeachMate site. Load the model, then run the sample marking test. The page uses a Web Worker and does not call the AutoMark Render backend or save scores to Firestore.
 
-Open `automark-model-lab.html` from the deployed TeachMate site. Tap **Download model and load locally**, wait for the model to finish loading, then run the sample marking test.
-
-The page uses a dedicated Web Worker so model inference does not intentionally run on the page's main JavaScript thread. It does not call the AutoMark Render backend or save any scores to Firestore.
-
-## Important limitations
-
-- This is a model feasibility test, not a production marking engine.
-- A 0.5B model may be too weak for nuanced marking, multi-step mathematics, diagrams, or complex explanations. Accuracy must be measured against teacher-marked scripts.
-- CPU fallback requires a larger model file and may be slow or fail on devices with limited RAM.
-- WebGPU availability does not guarantee that the device has enough memory or compatible drivers.
+## Limitations
+- This is an experimental model, not an approved marking engine.
+- A 0.5B model may be weak on nuanced marking, multi-step mathematics, diagrams, and complex explanations. Measure against teacher-marked scripts.
+- CPU fallback may be slow or fail on devices with limited RAM.
+- WebGPU availability does not guarantee sufficient memory or compatible drivers.
 - Model-generated scores are untrusted suggestions. Teacher approval remains mandatory.
-- The first model download needs internet. Subsequent use may work offline if all required model/runtime files remain in browser cache.
-- Browser cache is not permanent storage; users need a way to re-download if files are evicted.
-
-## Next stage
-
-Compare model outputs against a small, anonymised teacher-marked test set. Only if quality and device performance are acceptable should this be connected to AutoMark's existing marking workflow. Handwriting recognition is a separate model and is not included in this first test.
+- Handwriting recognition is a separate task and is not included.
