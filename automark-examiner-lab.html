@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TeachMate AutoMark — AI Examiner Lab</title>
+<style>
+:root{--green:#0f6a48;--dark:#0a4d34;--bg:#f4f7f6;--card:#fff;--ink:#1a2b25;--muted:#5c6b65;--border:#dce5e0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--green);color:#fff;padding:18px max(16px,calc((100% - 760px)/2))}
+main{max-width:760px;margin:20px auto;padding:0 14px 50px}.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:14px}
+h1{font-size:19px;margin:0}h2{font-size:16px;margin:0 0 10px;color:var(--dark)}p{margin:8px 0}.muted{color:var(--muted);font-size:13px}
+.notice{background:#fff4d9;border:1px solid #f0d48a;padding:12px;border-radius:10px;font-size:13px}
+label{display:block;font-weight:650;font-size:13px;margin:12px 0 5px}
+input,textarea{width:100%;padding:11px;border:1px solid var(--border);border-radius:9px;font:inherit}
+textarea{min-height:80px;resize:vertical}button{border:0;border-radius:9px;padding:12px 15px;font:inherit;font-weight:700;cursor:pointer;margin-top:10px}
+button:disabled{opacity:.55;cursor:not-allowed}.primary{background:var(--green);color:#fff;width:100%}.secondary{background:#e3eae6;color:var(--dark);width:100%}
+.status{padding:11px;background:#edf3ef;border-radius:9px;margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+.progress{height:8px;background:#e3eae6;border-radius:20px;overflow:hidden;margin-top:8px}.progress>div{height:100%;width:0;background:var(--green);transition:width .2s}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed;padding:14px;border-radius:10px;min-height:60px;font-size:12.5px}
+.small{font-size:12px}.row{display:flex;gap:10px}.row>*{flex:1}
+</style>
+</head>
+<body>
+<header><h1>TeachMate AutoMark — AI Examiner Lab</h1><div class="small">Experimental · not connected to live AutoMark · no Firebase writes</div></header>
+<main>
+  <section class="card">
+    <div class="notice"><strong>Test environment only.</strong> The model reasons about each marking point and explains every mark. Code only checks the JSON and enforces the marks limits. Every result is a suggestion for a teacher, never an approved mark.</div>
+    <h2 style="margin-top:16px">1. Load the examiner model</h2>
+    <p class="muted">Qwen2.5-0.5B-Instruct. About 483 MB with GPU, or about 786 MB in CPU mode (a different file). It downloads once and is reused from the browser cache. Nothing downloads until you tap the button.</p>
+    <button id="loadBtn" class="primary">Load model</button>
+    <div id="status" class="status" role="status" aria-live="polite">Model not loaded.</div>
+    <div class="progress"><div id="bar"></div></div>
+    <div id="runtime" class="muted small" style="margin-top:8px"></div>
+  </section>
+
+  <section class="card">
+    <h2>2. Mark one answer</h2>
+    <div class="row"><div><label for="subject">Subject</label><input id="subject" value="Integrated Science"></div><div><label for="grade">Grade</label><input id="grade" value="Grade 8"></div></div>
+    <label for="question">Question</label><textarea id="question">State two functions of the roots of a plant.</textarea>
+    <label for="points">Marking guide (one point per line: <code>marks | point</code>)</label>
+    <textarea id="points">1 | Absorb water and mineral salts from the soil
+1 | Anchor the plant firmly in the soil</textarea>
+    <label for="notes">Teacher notes (optional)</label><input id="notes" placeholder="e.g. Accept 'minerals' for 'mineral salts'">
+    <label for="answer">Pupil's answer</label><textarea id="answer">Roots take in carbon dioxide from the soil.</textarea>
+    <button id="runBtn" class="primary" disabled>Mark this answer</button>
+    <pre id="output">No test run yet.</pre>
+  </section>
+
+  <section class="card">
+    <h2>3. Test against teacher-marked answers</h2>
+    <p class="muted">Before anything is scaled up, compare the AI with teachers. One case per block, blocks separated by a line containing <code>---</code>. Lines: <code>Q:</code> question, <code>P:</code> <code>marks | point</code> (repeat), <code>A:</code> pupil answer, <code>T:</code> the teacher's mark, <code>N:</code> notes (optional). <strong>The T values below are placeholders I wrote. Replace them with real teacher marks from your own scripts.</strong></p>
+    <textarea id="cases" style="min-height:260px;font-size:13px">Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots absorb water and hold the plant in the soil.
+T: 2
+---
+Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots take in water and minerals from the ground and keep the plant firmly in the soil.
+T: 2
+---
+Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots hold the plant in the soil.
+T: 1
+---
+Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots take in carbon dioxide from the soil.
+T: 0
+---
+Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots make food for the plant and give it its colour.
+T: 0
+---
+Q: State two functions of the roots of a plant.
+P: 1 | Absorb water and mineral salts from the soil
+P: 1 | Anchor the plant firmly in the soil
+A: Roots hold the plant firmly and also help it to get water from the soil.
+T: 2</textarea>
+    <div class="row"><button id="suiteBtn" class="primary" disabled>Run test set</button><button id="stopBtn" class="secondary" disabled>Stop</button></div>
+    <pre id="suiteOut">No test set run yet.</pre>
+  </section>
+</main>
+<script type="module">
+const $=id=>document.getElementById(id);
+let worker=null,ready=false,busy=false,cpuMode=false,stop=false,nextId=1;
+const pending=new Map();
+try{cpuMode=localStorage.getItem('automark-cpu-ok')==='1';}catch(e){}
+const setStatus=m=>{$('status').textContent=m;};
+async function persist(){try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist();}catch(e){}}
+function settle(id,val){const f=pending.get(id);if(f){pending.delete(id);f(val);}}
+const onMsg=({data})=>{
+  if(data.type==='status')setStatus(data.message);
+  if(data.type==='progress'){const p=data.progress||{};if(p.progress!=null)$('bar').style.width=Math.max(0,Math.min(100,p.progress))+'%';setStatus('Model file: '+(p.file||'asset')+(p.progress==null?'':' — '+Math.round(p.progress)+'%'));}
+  if(data.type==='loaded'){busy=false;ready=true;$('loadBtn').textContent='Model ready';$('loadBtn').disabled=true;$('runBtn').disabled=false;$('suiteBtn').disabled=false;$('bar').style.width='100%';$('runtime').textContent='Runtime: '+data.runtime.device.toUpperCase()+' · '+data.runtime.dtype+' · about '+data.runtime.approximateModelSize;setStatus('Model ready.');}
+  if(data.type==='fallback'){busy=false;ready=false;cpuMode=true;try{localStorage.setItem('automark-cpu-ok','1');}catch(e){}$('loadBtn').disabled=false;$('loadBtn').textContent='Download/load CPU version ('+data.size+')';$('runBtn').disabled=true;$('suiteBtn').disabled=true;setStatus('GPU mode is not usable here: '+data.reason+'\nCPU mode needs a different file of about '+data.size+'. Nothing has been downloaded yet. Tap the button only if you accept that.');settle(data.id,{ok:false,reason:'GPU failed: '+data.reason});}
+  if(data.type==='result')settle(data.id,{ok:true,result:data.result,raw:data.raw});
+  if(data.type==='result_failed')settle(data.id,{ok:false,reason:data.reason,raw:data.raw});
+  if(data.type==='error'){busy=false;if(!data.id){$('loadBtn').disabled=ready;setStatus('Error: '+data.message);}settle(data.id,{ok:false,reason:data.message});}
+};
+const onErr=e=>{busy=false;setStatus('Worker error: '+(e.message||'the worker script failed to start')+(e.filename?'\nFile: '+e.filename+(e.lineno?' line '+e.lineno:''):''));$('loadBtn').disabled=ready;};
+(async()=>{
+  for(const u of ['./automark-examiner-worker.js','./ui/automark-examiner-worker.js']){
+    try{const r=await fetch(u,{cache:'no-store'});if(r.ok){worker=new Worker(u,{type:'module'});worker.onmessage=onMsg;worker.onerror=onErr;setStatus('Ready to load. Worker found at '+u+'.');return;}}catch(e){}
+  }
+  setStatus('Could not find automark-examiner-worker.js. Upload it to the same folder as this HTML file (or into ui/), then reload.');
+  $('loadBtn').disabled=true;
+})();
+function ask(payload){return new Promise(res=>{const id=nextId++;pending.set(id,res);worker.postMessage({type:'mark',id,payload});});}
+const parsePoints=t=>t.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf('|');return i>0&&Number.isFinite(Number(l.slice(0,i)))?{marks:Number(l.slice(0,i)),text:l.slice(i+1).trim()}:{marks:1,text:l};});
+$('loadBtn').onclick=async()=>{if(busy||!worker)return;busy=true;$('loadBtn').disabled=true;$('bar').style.width='0%';await persist();worker.postMessage({type:'load',forceDevice:cpuMode?'wasm':undefined});};
+function show(r){return r.ok?JSON.stringify(r.result,null,2):'MARKING FAILED — NO SCORE ACCEPTED\n'+r.reason+(r.raw?'\n\nRaw model response:\n'+r.raw:'');}
+$('runBtn').onclick=async()=>{
+  const pts=parsePoints($('points').value);
+  $('runBtn').disabled=true;$('output').textContent='The examiner is marking locally…';
+  const t=performance.now();
+  const r=await ask({subject:$('subject').value,grade:$('grade').value,question:$('question').value,points:pts,maxMarks:pts.reduce((s,p)=>s+p.marks,0),notes:$('notes').value,studentAnswer:$('answer').value});
+  $('output').textContent=show(r)+'\n\n('+((performance.now()-t)/1000).toFixed(1)+' s)';
+  $('runBtn').disabled=!ready;
+};
+function parseCases(txt){
+  return txt.split(/^\s*---\s*$/m).map(b=>b.trim()).filter(Boolean).map(b=>{
+    const c={points:[],notes:''};
+    for(const line of b.split('\n')){
+      const m=line.match(/^\s*([QPANT]):\s*(.*)$/i);if(!m)continue;
+      const k=m[1].toUpperCase(),v=m[2].trim();
+      if(k==='Q')c.question=v;else if(k==='A')c.answer=v;else if(k==='T')c.teacher=Number(v);else if(k==='N')c.notes=v;
+      else{const i=v.indexOf('|');c.points.push(i>0&&Number.isFinite(Number(v.slice(0,i)))?{marks:Number(v.slice(0,i)),text:v.slice(i+1).trim()}:{marks:1,text:v});}
+    }
+    c.max=c.points.reduce((s,p)=>s+p.marks,0);return c;
+  }).filter(c=>c.question&&c.points.length&&c.answer!=null&&Number.isFinite(c.teacher));
+}
+$('stopBtn').onclick=()=>{stop=true;};
+$('suiteBtn').onclick=async()=>{
+  const cases=parseCases($('cases').value);
+  if(!cases.length){$('suiteOut').textContent='No valid cases found. Each block needs Q:, at least one P:, A: and T:.';return;}
+  stop=false;$('suiteBtn').disabled=true;$('stopBtn').disabled=false;
+  const lines=[];let exact=0,abs=0,over=0,under=0,failed=0,done=0,flagged=0;
+  for(let i=0;i<cases.length&&!stop;i++){
+    const c=cases[i];
+    $('suiteOut').textContent=lines.join('\n')+'\n\nMarking case '+(i+1)+' of '+cases.length+'…';
+    const t=performance.now();
+    const r=await ask({subject:$('subject').value,grade:$('grade').value,question:c.question,points:c.points,maxMarks:c.max,notes:c.notes,studentAnswer:c.answer});
+    const secs=((performance.now()-t)/1000).toFixed(1);
+    if(!r.ok){failed++;lines.push('#'+(i+1)+'  teacher '+c.teacher+'/'+c.max+'  AI FAILED ('+r.reason+')  '+secs+'s');continue;}
+    done++;const ai=r.result.score,d=ai-c.teacher;
+    if(d===0)exact++;else if(d>0)over++;else under++;abs+=Math.abs(d);if(r.result.flags.length)flagged++;
+    lines.push('#'+(i+1)+'  teacher '+c.teacher+'/'+c.max+'  AI '+ai+'/'+c.max+'  '+(d===0?'MATCH':d>0?'AI HIGHER':'AI LOWER')+'  '+secs+'s'+(r.result.flags.length?'\n    flags: '+r.result.flags.join(', '):'')+(d!==0?'\n    answer: '+c.answer+'\n    AI reasoning: '+r.result.reasoning:''));
+  }
+  const total=done+failed;
+  lines.push('\n=== SUMMARY ('+total+' case'+(total===1?'':'s')+(stop?', stopped early':'')+') ===');
+  lines.push('Exact match with teacher: '+exact+' / '+done);
+  lines.push('AI higher than teacher: '+over+'   AI lower: '+under+'   Failed to return valid JSON: '+failed);
+  lines.push('Mean absolute difference: '+(done?(abs/done).toFixed(2):'n/a')+' marks per answer');
+  lines.push('Cases with validation flags: '+flagged);
+  lines.push('\nReminder: a handful of cases cannot prove reliability. Use real teacher-marked answers across several subjects.');
+  $('suiteOut').textContent=lines.join('\n');
+  $('suiteBtn').disabled=!ready;$('stopBtn').disabled=true;
+};
+</script>
+</body>
+</html>
