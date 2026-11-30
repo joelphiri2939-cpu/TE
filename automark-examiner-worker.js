@@ -1,29 +1,22 @@
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 
-// TeachMate AutoMark - hybrid marker (experimental, isolated from live AutoMark).
-// Stage A: small sentence-embedding model (tiny, runs on any phone) finds the evidence clause for each marking point.
-// Stage B (optional): the Qwen LLM is asked only "Yes or No?" and we read the probability from its logits.
-// Agreement of A and B = confident suggestion. Disagreement, negation or a missing LLM = teacher review.
-// Scores are always added up in code. Nothing here is an approved mark.
+// TeachMate AutoMark - AI EXAMINER (experimental, isolated from live AutoMark).
+// Qwen does the marking by reasoning about each marking point. There is NO similarity score and NO Yes/No probability.
+// JavaScript only (1) builds the prompt, (2) validates the returned JSON, (3) enforces the marks limits and adds up the total.
+// Every result is an AI suggestion that must go to the teacher. Nothing here is an approved mark.
 
-const EMB_ID = 'Xenova/all-MiniLM-L6-v2';
-const LLM_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
+const MODEL_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
 env.allowRemoteModels = true;
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.useWasmCache = true;
-env.cacheKey = 'teachmate-automark-qwen25-05b-v1'; // same key as the first lab, so its cached files are reused
+env.cacheKey = 'teachmate-automark-qwen25-05b-v1'; // same key as the earlier labs, so cached model files are reused
 
 const WASM = { device: 'wasm', dtype: 'q4', approximateModelSize: '786 MB' };
 const GPU = { device: 'webgpu', dtype: 'q4f16', approximateModelSize: '483 MB' };
-// STARTING GUESSES ONLY. They must be calibrated on teacher-marked real answers before anyone relies on them.
-const DEFAULTS = { embHigh: 0.55, embLow: 0.30, embLightSure: 0.75, pHigh: 0.75, pLow: 0.25 };
 
-let embedder = null, llm = null, runtime = null, tokenIds = null;
+let generator = null, runtime = null;
 const post = (type, extra) => self.postMessage({ type, ...(extra || {}) });
-const progressCb = (p) => post('progress', { progress: {
-  status: p.status || '', file: p.file || p.name || '',
-  progress: Number.isFinite(p.progress) ? p.progress : null } });
 function consent(reason) { const e = new Error(reason); e.fallback = true; return e; }
 
 // The CPU file differs from the GPU file, so it is never picked silently: the page must ask first.
@@ -38,27 +31,29 @@ async function chooseRuntime(force) {
   } catch (e) { if (e && e.fallback) throw e; throw consent('The WebGPU check failed.'); }
 }
 
-async function loadLight() {
-  if (embedder) return;
-  post('status', { message: 'Loading the small meaning-matching model (about 25 MB, cached after the first download).' });
-  embedder = await pipeline('feature-extraction', EMB_ID, { device: 'wasm', dtype: 'q8', progress_callback: progressCb });
-}
-
-async function loadLLM(force) {
-  if (llm) return;
+async function loadModel(force) {
+  if (generator) return;
   runtime = await chooseRuntime(force);
-  post('status', { message: 'Loading the optional LLM judge (' + runtime.device.toUpperCase() + ', about ' + runtime.approximateModelSize + '). Cached files are reused.' });
-  llm = await pipeline('text-generation', LLM_ID, { device: runtime.device, dtype: runtime.dtype, progress_callback: progressCb });
+  post('status', { message: 'Loading ' + MODEL_ID + ' (' + runtime.device.toUpperCase() + ', about ' + runtime.approximateModelSize + '). Files already cached are reused.' });
+  const g = await pipeline('text-generation', MODEL_ID, { device: runtime.device, dtype: runtime.dtype, progress_callback: (p) =>
+    post('progress', { progress: { status: p.status || '', file: p.file || p.name || '', progress: Number.isFinite(p.progress) ? p.progress : null } }) });
   if (runtime.device === 'webgpu') {
-    try { await yesNoProb('Test', 'Test point', 'Test answer'); }
-    catch (e) { try { await llm.dispose?.(); } catch (_) {} llm = null; throw consent('A GPU test run failed on this device (' + String(e && e.message || e).slice(0, 100) + ').'); }
+    try { await g([{ role: 'user', content: 'Hi' }], { max_new_tokens: 1, do_sample: false }); }
+    catch (e) { try { await g.dispose?.(); } catch (_) {} throw consent('A GPU test run failed on this device (' + String(e && e.message || e).slice(0, 100) + ').'); }
   }
+  generator = g;
 }
 
-async function recoverLLM() {
-  try { await llm.dispose?.(); } catch (_) {}
-  llm = null; tokenIds = null;
-  await loadLLM(runtime && runtime.device === 'wasm' ? 'wasm' : undefined);
+async function runModel(input, opts) {
+  try { return await generator(input, opts); }
+  catch (e) {
+    if (runtime && runtime.device === 'webgpu' && /webgpu|ortrun/i.test(String(e && e.message))) {
+      try { await generator.dispose?.(); } catch (_) {}
+      generator = null;
+      throw consent('GPU marking failed on this device (' + String(e.message).slice(0, 100) + ').');
+    }
+    throw e;
+  }
 }
 function textOf(output) {
   const g = Array.isArray(output) ? output[0]?.generated_text : output?.generated_text;
@@ -66,111 +61,99 @@ function textOf(output) {
   if (Array.isArray(g)) { const a = [...g].reverse().find(i => i && i.role === 'assistant'); return typeof a?.content === 'string' ? a.content : ''; }
   return g && typeof g.content === 'string' ? g.content : '';
 }
-function getIds() {
-  if (tokenIds) return tokenIds;
-  const f = ws => [...new Set(ws.map(w => llm.tokenizer.encode(w)[0]).filter(Number.isInteger))];
-  tokenIds = { yes: f(['Yes', 'yes', 'YES']), no: f(['No', 'no', 'NO']) };
-  return tokenIds;
-}
-const half = x => { const s = x >> 15 ? -1 : 1, e = (x >> 10) & 31, f = x & 1023; return e === 0 ? s * 5.960464477539063e-8 * f : e === 31 ? (f ? NaN : s * Infinity) : s * 2 ** (e - 15) * (1 + f / 1024); };
 
-// Probability that the model's first word is Yes rather than No (no text parsing, so it cannot "ramble").
-async function yesNoProb(question, point, answer) {
-  const msgs = [
-    { role: 'system', content: 'You are a strict examination marker. Decide whether the pupil answer states the marking point. Equivalent wording counts. Wrong or contradictory statements do not. Reply Yes or No.' },
-    { role: 'user', content: 'Question: ' + question + '\nMarking point: ' + point + '\nPupil answer: ' + answer + '\nDoes the pupil answer state the marking point?' }];
-  try {
-    const inputs = llm.tokenizer.apply_chat_template(msgs, { add_generation_prompt: true, return_dict: true });
-    const out = await llm.model(inputs);
-    const dims = out.logits.dims, S = dims[1], V = dims[2], d = out.logits.data, off = (S - 1) * V;
-    const val = i => d instanceof Uint16Array ? half(d[off + i]) : Number(d[off + i]);
-    const { yes, no } = getIds();
-    const mx = Math.max(...[...yes, ...no].map(val));
-    const sum = a => a.reduce((s, i) => s + Math.exp(val(i) - mx), 0);
-    const y = sum(yes), n = sum(no);
-    return { pYes: y / (y + n), method: 'logits' };
-  } catch (e) {
-    if (/webgpu|ortrun/i.test(String(e && e.message))) throw e;
-    const t = textOf(await llm(msgs, { max_new_tokens: 3, do_sample: false, return_full_text: false })).trim();
-    if (/^\W*yes/i.test(t)) return { pYes: 1, method: 'text:' + t };
-    if (/^\W*no/i.test(t)) return { pYes: 0, method: 'text:' + t };
-    throw new Error('The LLM gave no usable Yes/No (raw reply: "' + t.slice(0, 40) + '"). Logit error: ' + String(e && e.message).slice(0, 80));
+// ---------- Examiner prompt ----------
+const SYSTEM = [
+  'You are an experienced, fair examiner marking one pupil\'s written answer. The answer has been transcribed from handwriting.',
+  'Follow the teacher\'s marking guide exactly. Judge each marking point separately by the MEANING of the pupil\'s answer, not the exact wording. Correct answers in different words earn the mark.',
+  'Award a mark only when the pupil\'s answer correctly states that point. If the pupil says something factually wrong, contradicts the point, or is irrelevant, award 0 for that point. Never award more than the marks shown for a point.',
+  'For every point: write your reasoning first, then quote the exact words from the pupil\'s answer that support the mark (empty if none), then give the marks.',
+  'Never invent words the pupil did not write. If the answer is too unclear to judge, award 0 and say so.',
+  'Reply with JSON only, in exactly this form: {"points":[{"point":1,"reasoning":"...","evidence":"...","marks":0}],"overall_reasoning":"..."}'
+].join('\n');
+
+const EX_USER = 'Subject: General\nQuestion: State two uses of water at home.\nMarking guide:\n1. (1 mark) Drinking\n2. (1 mark) Washing or cleaning\nTotal: 2 marks\nPupil\'s answer: "We use water for drinking and for playing."\nMark this answer.';
+const EX_ASSISTANT = JSON.stringify({ points: [
+  { point: 1, reasoning: 'The pupil says water is used for drinking, which matches this point.', evidence: 'drinking', marks: 1 },
+  { point: 2, reasoning: 'Playing is not washing or cleaning, so this point is not earned.', evidence: '', marks: 0 }],
+  overall_reasoning: 'One of the two required uses is correct.' });
+const PREFILL = '{"points":[{"point":1,"reasoning":"';
+
+function buildMessages(p, points) {
+  const guide = points.map((x, i) => (i + 1) + '. (' + x.marks + ' mark' + (x.marks === 1 ? '' : 's') + ') ' + x.text).join('\n');
+  const user = 'Subject: ' + (p.subject || 'General') + (p.grade ? '\nGrade: ' + p.grade : '') + '\nQuestion: ' + p.question +
+    '\nMarking guide:\n' + guide + '\nTotal: ' + p.maxMarks + ' marks' + (p.notes ? '\nTeacher notes: ' + p.notes : '') +
+    '\nPupil\'s answer: "' + p.studentAnswer + '"\nMark this answer.';
+  return [{ role: 'system', content: SYSTEM }, { role: 'user', content: EX_USER }, { role: 'assistant', content: EX_ASSISTANT }, { role: 'user', content: user }];
+}
+
+// ---------- Validation (pure JavaScript; no marking decisions are made here) ----------
+function extractJSON(raw) {
+  const start = raw.indexOf('{');
+  if (start < 0) return null;
+  const t = raw.slice(start);
+  const ends = [];
+  for (let i = t.length - 1; i >= 0 && ends.length < 60; i--) if (t[i] === '}') ends.push(i);
+  for (const pos of ends) for (const tail of ['', ']}', '}']) {
+    try { const o = JSON.parse(t.slice(0, pos + 1) + tail); if (o && Array.isArray(o.points)) return o; } catch (_) {}
   }
+  return null;
 }
+const norm = s => String(s || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
 
-async function embed(texts) { const t = await embedder(texts, { pooling: 'mean', normalize: true }); return t.tolist(); }
-const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
-const r2 = x => x == null ? null : Math.round(x * 100) / 100;
-function clauses(answer) {
-  const sentences = answer.split(/[.;!?\n]+/).map(s => s.trim()).filter(Boolean);
-  const parts = answer.split(/[.;!?\n]+|,|\band\b|\bbut\b|\bbecause\b|\bso\b/i).map(s => s.trim()).filter(Boolean);
-  return [...new Set([answer, ...sentences, ...parts])].filter(s => s.length >= 3);
+function validate(parsed, points, answer, max) {
+  const flags = new Set(), rows = [];
+  const arr = parsed.points;
+  const nAnswer = norm(answer);
+  points.forEach((pt, i) => {
+    const n = i + 1;
+    const m = arr.find(x => x && Number(x.point) === n) || arr[i];
+    if (!m) { flags.add('missing_point_' + n); rows.push({ point: n, text: pt.text, max_marks: pt.marks, marks: 0, reasoning: 'The model gave no decision for this point.', evidence: [], evidence_found_in_answer: false }); return; }
+    let marks = Number(m.marks);
+    if (!Number.isFinite(marks)) { marks = 0; flags.add('invalid_marks_point_' + n); }
+    marks = Math.round(marks);
+    if (marks < 0 || marks > pt.marks) { flags.add('marks_clamped_point_' + n); marks = Math.min(Math.max(marks, 0), pt.marks); }
+    const reasoning = String(m.reasoning || '').trim();
+    if (marks > 0 && reasoning.length < 8) { flags.add('mark_withheld_no_reasoning_point_' + n); marks = 0; }
+    const ev = (Array.isArray(m.evidence) ? m.evidence : [m.evidence]).map(s => String(s || '').trim()).filter(Boolean);
+    const found = ev.length > 0 && ev.every(e => nAnswer.includes(norm(e)));
+    if (ev.length && !found) flags.add('quoted_evidence_not_in_answer_point_' + n);
+    if (marks > 0 && !ev.length) flags.add('mark_without_quoted_evidence_point_' + n);
+    rows.push({ point: n, text: pt.text, max_marks: pt.marks, marks, reasoning, evidence: ev, evidence_found_in_answer: found });
+  });
+  if (points.reduce((s, x) => s + x.marks, 0) !== max) flags.add('guide_total_differs_from_max_marks');
+  const score = Math.min(rows.reduce((s, r) => s + r.marks, 0), max);
+  const overall = String(parsed.overall_reasoning || '').trim() || rows.map(r => r.reasoning).filter(Boolean).join(' ');
+  if (!String(parsed.overall_reasoning || '').trim()) flags.add('overall_reasoning_composed_from_points');
+  return {
+    status: 'ai_suggestion_pending_teacher_review', score, max_score: max, needs_teacher_review: true, reasoning: overall,
+    question_results: [{ question: 1, score, max_score: max, reasoning: overall, evidence: rows.flatMap(r => r.evidence), points: rows }],
+    flags: [...flags]
+  };
 }
-const NEG = /\b(not|no|never|cannot|can't|don't|doesn't|isn't|without)\b/i;
 
 async function mark(p) {
   const max = Number(p.maxMarks);
-  if (!Number.isFinite(max) || max < 0 || max > 100) throw new Error('Maximum marks must be between 0 and 100.');
-  const points = (p.markingPoints || []).filter(x => x && String(x.text || '').trim() && Number(x.marks) > 0);
+  if (!Number.isFinite(max) || max <= 0 || max > 100) throw new Error('Maximum marks must be between 1 and 100.');
+  const points = (p.points || []).filter(x => x && String(x.text || '').trim() && Number(x.marks) > 0).map(x => ({ marks: Number(x.marks), text: String(x.text).trim() }));
   if (!String(p.question || '').trim() || !points.length) throw new Error('Enter the question and at least one marking point.');
   const answer = String(p.studentAnswer || '').trim();
-  if (!answer) return { score: 0, max_score: max, points: [], needs_teacher_review: false, flags: ['blank_answer'] };
-  if (!embedder) throw new Error('Load the light marker first.');
-  const th = { ...DEFAULTS, ...(p.thresholds || {}) };
-  const cl = clauses(answer);
-  const vecs = await embed([...cl, ...points.map(x => x.text)]);
-  const cv = vecs.slice(0, cl.length), pv = vecs.slice(cl.length);
-  const flags = [];
-  const rows = [];
-  for (let i = 0; i < points.length; i++) {
-    const pt = points[i];
-    let best = -1, bi = 0;
-    cv.forEach((v, j) => { const s = dot(v, pv[i]); if (s > best) { best = s; bi = j; } });
-    let pYes = null, method = null, llmError = null;
-    for (let attempt = 0; attempt < 2 && llm && pYes == null; attempt++) {
-      try { const r = await yesNoProb(p.question, pt.text, answer); pYes = r.pYes; method = r.method; llmError = null; }
-      catch (e) {
-        llmError = String(e && e.message || e).slice(0, 160);
-        if (/webgpu|ortrun/i.test(llmError)) {
-          try { await llm.dispose?.(); } catch (_) {} llm = null; tokenIds = null;
-          post('fallback', { reason: 'GPU marking failed on this device (' + llmError.slice(0, 80) + ').', size: WASM.approximateModelSize });
-          break;
-        }
-        if (attempt === 0) { // one recovery try: rebuild the session from the browser cache (no new download)
-          try { await recoverLLM(); } catch (_) { llm = null; tokenIds = null; }
-        } else { try { await llm.dispose?.(); } catch (_) {} llm = null; tokenIds = null; }
-        if (!llm) post('llm_lost', { reason: llmError });
-      }
-    }
-    if (llmError && pYes == null) flags.push('llm_unavailable');
-    let award, sure, why = [];
-    if (pYes == null) {
-      award = best >= th.embHigh; sure = best >= th.embLightSure || best < th.embLow;
-      why.push('meaning-match only (no LLM second opinion)');
-    } else {
-      const eY = best >= th.embHigh, eN = best < th.embLow, lY = pYes >= th.pHigh, lN = pYes <= th.pLow;
-      if (eY && lY) { award = true; sure = true; }
-      else if (eN && lN) { award = false; sure = true; }
-      else { award = pYes >= 0.5; sure = false; why.push('the two checks do not clearly agree'); }
-    }
-    if (NEG.test(cl[bi])) { sure = false; why.push('evidence contains a negation word'); }
-    rows.push({ point: pt.text, marks: Number(pt.marks), awarded: award ? Number(pt.marks) : 0, confident: sure, review_reasons: sure ? [] : why,
-      evidence_clause: cl[bi], meaning_similarity: r2(best), llm_p_yes: r2(pYes), llm_method: method, llm_error: llmError });
-  }
-  const score = Math.min(rows.reduce((s, r) => s + r.awarded, 0), max);
-  if (points.reduce((s, x) => s + Number(x.marks), 0) !== max) flags.push('points_total_differs_from_max');
-  flags.push('thresholds_uncalibrated');
-  return { score, max_score: max, needs_teacher_review: rows.some(r => !r.confident), flags: [...new Set(flags)], points: rows,
-    mode: llm ? 'meaning-match + LLM yes/no' : 'meaning-match only' };
+  if (!answer) return { ok: true, result: { status: 'ai_suggestion_pending_teacher_review', score: 0, max_score: max, needs_teacher_review: true, reasoning: 'No answer was written or recognised.', question_results: [], flags: ['blank_answer'] }, raw: '' };
+  if (!generator) throw new Error('Load the model first.');
+  const prompt = generator.tokenizer.apply_chat_template(buildMessages({ ...p, studentAnswer: answer, maxMarks: max }, points), { tokenize: false, add_generation_prompt: true }) + PREFILL;
+  const output = await runModel(prompt, { max_new_tokens: Math.min(560, 100 * points.length + 90), do_sample: false, return_full_text: false });
+  const raw = PREFILL + textOf(output);
+  const parsed = extractJSON(raw);
+  if (!parsed) return { ok: false, reason: 'The model did not return valid JSON marking data.', raw };
+  return { ok: true, result: validate(parsed, points, answer, max), raw };
 }
 
 self.onmessage = async ({ data: m }) => {
   try {
-    if (m.type === 'load_light') { await loadLight(); post('light_loaded'); }
-    else if (m.type === 'load_llm') { await loadLLM(m.forceDevice); post('llm_loaded', { runtime }); }
-    else if (m.type === 'mark') { post('result', { text: JSON.stringify(await mark(m.payload || {}), null, 2) }); }
+    if (m.type === 'load') { await loadModel(m.forceDevice); post('loaded', { runtime }); }
+    else if (m.type === 'mark') { const r = await mark(m.payload || {}); post(r.ok ? 'result' : 'result_failed', { id: m.id, ...r }); }
   } catch (e) {
-    if (e && e.fallback) post('fallback', { reason: e.message, size: WASM.approximateModelSize });
-    else post('error', { message: e && e.message ? e.message : String(e) });
+    if (e && e.fallback) post('fallback', { id: m.id, reason: e.message, size: WASM.approximateModelSize });
+    else post('error', { id: m.id, message: e && e.message ? e.message : String(e) });
   }
 };
