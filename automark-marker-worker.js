@@ -55,6 +55,11 @@ async function loadLLM(force) {
   }
 }
 
+async function recoverLLM() {
+  try { await llm.dispose?.(); } catch (_) {}
+  llm = null; tokenIds = null;
+  await loadLLM(runtime && runtime.device === 'wasm' ? 'wasm' : undefined);
+}
 function textOf(output) {
   const g = Array.isArray(output) ? output[0]?.generated_text : output?.generated_text;
   if (typeof g === 'string') return g;
@@ -83,7 +88,6 @@ async function yesNoProb(question, point, answer) {
     const mx = Math.max(...[...yes, ...no].map(val));
     const sum = a => a.reduce((s, i) => s + Math.exp(val(i) - mx), 0);
     const y = sum(yes), n = sum(no);
-    out.logits.dispose?.();
     return { pYes: y / (y + n), method: 'logits' };
   } catch (e) {
     if (/webgpu|ortrun/i.test(String(e && e.message))) throw e;
@@ -123,14 +127,22 @@ async function mark(p) {
     let best = -1, bi = 0;
     cv.forEach((v, j) => { const s = dot(v, pv[i]); if (s > best) { best = s; bi = j; } });
     let pYes = null, method = null, llmError = null;
-    if (llm) {
-      try { const r = await yesNoProb(p.question, pt.text, answer); pYes = r.pYes; method = r.method; }
+    for (let attempt = 0; attempt < 2 && llm && pYes == null; attempt++) {
+      try { const r = await yesNoProb(p.question, pt.text, answer); pYes = r.pYes; method = r.method; llmError = null; }
       catch (e) {
         llmError = String(e && e.message || e).slice(0, 160);
-        if (/webgpu|ortrun/i.test(llmError)) { try { await llm.dispose?.(); } catch (_) {} llm = null; post('fallback', { reason: 'GPU marking failed on this device (' + llmError.slice(0, 80) + ').', size: WASM.approximateModelSize }); }
-        flags.push('llm_unavailable');
+        if (/webgpu|ortrun/i.test(llmError)) {
+          try { await llm.dispose?.(); } catch (_) {} llm = null; tokenIds = null;
+          post('fallback', { reason: 'GPU marking failed on this device (' + llmError.slice(0, 80) + ').', size: WASM.approximateModelSize });
+          break;
+        }
+        if (attempt === 0) { // one recovery try: rebuild the session from the browser cache (no new download)
+          try { await recoverLLM(); } catch (_) { llm = null; tokenIds = null; }
+        } else { try { await llm.dispose?.(); } catch (_) {} llm = null; tokenIds = null; }
+        if (!llm) post('llm_lost', { reason: llmError });
       }
     }
+    if (llmError && pYes == null) flags.push('llm_unavailable');
     let award, sure, why = [];
     if (pYes == null) {
       award = best >= th.embHigh; sure = best >= th.embLightSure || best < th.embLow;
