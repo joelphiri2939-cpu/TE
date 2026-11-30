@@ -1,149 +1,164 @@
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2';
 
-const MODEL_ID='onnx-community/Qwen2.5-0.5B-Instruct';
-let generator=null,runtime=null,loadPromise=null;
-env.allowRemoteModels=true;
-env.allowLocalModels=false;
-env.useBrowserCache=true;
-env.useWasmCache=true;
-env.cacheKey='teachmate-automark-qwen25-05b-v1';
+// TeachMate AutoMark - hybrid marker (experimental, isolated from live AutoMark).
+// Stage A: small sentence-embedding model (tiny, runs on any phone) finds the evidence clause for each marking point.
+// Stage B (optional): the Qwen LLM is asked only "Yes or No?" and we read the probability from its logits.
+// Agreement of A and B = confident suggestion. Disagreement, negation or a missing LLM = teacher review.
+// Scores are always added up in code. Nothing here is an approved mark.
 
-function extractMarkingJSON(raw,maxMarks){
-  const text=String(raw||'').trim();
-  let parsed=null;
-  try{parsed=JSON.parse(text);}catch(e){
-    const start=text.indexOf('{'),end=text.lastIndexOf('}');
-    if(start>=0&&end>start){try{parsed=JSON.parse(text.slice(start,end+1));}catch(ignore){}}
+const EMB_ID = 'Xenova/all-MiniLM-L6-v2';
+const LLM_ID = 'onnx-community/Qwen2.5-0.5B-Instruct';
+env.allowRemoteModels = true;
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+env.useWasmCache = true;
+env.cacheKey = 'teachmate-automark-qwen25-05b-v1'; // same key as the first lab, so its cached files are reused
+
+const WASM = { device: 'wasm', dtype: 'q4', approximateModelSize: '786 MB' };
+const GPU = { device: 'webgpu', dtype: 'q4f16', approximateModelSize: '483 MB' };
+// STARTING GUESSES ONLY. They must be calibrated on teacher-marked real answers before anyone relies on them.
+const DEFAULTS = { embHigh: 0.55, embLow: 0.30, embLightSure: 0.75, pHigh: 0.75, pLow: 0.25 };
+
+let embedder = null, llm = null, runtime = null, tokenIds = null;
+const post = (type, extra) => self.postMessage({ type, ...(extra || {}) });
+const progressCb = (p) => post('progress', { progress: {
+  status: p.status || '', file: p.file || p.name || '',
+  progress: Number.isFinite(p.progress) ? p.progress : null } });
+function consent(reason) { const e = new Error(reason); e.fallback = true; return e; }
+
+// The CPU file differs from the GPU file, so it is never picked silently: the page must ask first.
+async function chooseRuntime(force) {
+  if (force === 'wasm') return { ...WASM };
+  try {
+    if (typeof navigator === 'undefined' || !navigator.gpu) throw consent('WebGPU is not available on this device.');
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) throw consent('No usable GPU adapter was found.');
+    if (!adapter.features.has('shader-f16')) throw consent('This GPU does not support the 16-bit shaders the smaller model file needs.');
+    return { ...GPU };
+  } catch (e) { if (e && e.fallback) throw e; throw consent('The WebGPU check failed.'); }
+}
+
+async function loadLight() {
+  if (embedder) return;
+  post('status', { message: 'Loading the small meaning-matching model (about 25 MB, cached after the first download).' });
+  embedder = await pipeline('feature-extraction', EMB_ID, { device: 'wasm', dtype: 'q8', progress_callback: progressCb });
+}
+
+async function loadLLM(force) {
+  if (llm) return;
+  runtime = await chooseRuntime(force);
+  post('status', { message: 'Loading the optional LLM judge (' + runtime.device.toUpperCase() + ', about ' + runtime.approximateModelSize + '). Cached files are reused.' });
+  llm = await pipeline('text-generation', LLM_ID, { device: runtime.device, dtype: runtime.dtype, progress_callback: progressCb });
+  if (runtime.device === 'webgpu') {
+    try { await yesNoProb('Test', 'Test point', 'Test answer'); }
+    catch (e) { try { await llm.dispose?.(); } catch (_) {} llm = null; throw consent('A GPU test run failed on this device (' + String(e && e.message || e).slice(0, 100) + ').'); }
   }
-  if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))return {valid:false,raw:text,reason:'The model did not return valid JSON marking data.'};
-  const score=Number(parsed.score),max=Number(parsed.max_score);
-  if(!Number.isFinite(score)||!Number.isFinite(max)||max!==maxMarks||score<0||score>maxMarks)return {valid:false,raw:text,reason:'The model returned missing or invalid score fields. No mark has been accepted.'};
-  if(typeof parsed.rationale!=='string'||!parsed.rationale.trim())return {valid:false,raw:text,reason:'The model did not explain its marking decision. No mark has been accepted.'};
-  return {valid:true,result:{score,max_score:maxMarks,rationale:parsed.rationale,evidence:typeof parsed.evidence==='string'?parsed.evidence:'',needs_teacher_review:parsed.needs_teacher_review!==false,flags:Array.isArray(parsed.flags)?parsed.flags:[]}};
 }
-const WASM={device:'wasm',dtype:'q4',approximateModelSize:'786 MB'};
-const GPU={device:'webgpu',dtype:'q4f16',approximateModelSize:'483 MB'};
-function needCpuConsent(reason){const e=new Error(reason);e.fallback=true;return e;}
-// Probe the real GPU adapter. q4f16 needs the shader-f16 feature; many phone GPUs lack it.
-// CPU mode uses a different (larger) file, so it is never chosen silently: the page must ask first.
-async function chooseRuntime(force){
-  if(force==='wasm')return {...WASM};
-  try{
-    if(typeof navigator==='undefined'||!navigator.gpu)throw needCpuConsent('WebGPU is not available on this device.');
-    const adapter=await navigator.gpu.requestAdapter();
-    if(!adapter)throw needCpuConsent('No usable GPU adapter was found.');
-    if(!adapter.features.has('shader-f16'))throw needCpuConsent('This GPU does not support the 16-bit shaders the small model file needs.');
-    return {...GPU};
-  }catch(e){if(e&&e.fallback)throw e;throw needCpuConsent('The WebGPU check failed.');}
+
+function textOf(output) {
+  const g = Array.isArray(output) ? output[0]?.generated_text : output?.generated_text;
+  if (typeof g === 'string') return g;
+  if (Array.isArray(g)) { const a = [...g].reverse().find(i => i && i.role === 'assistant'); return typeof a?.content === 'string' ? a.content : ''; }
+  return g && typeof g.content === 'string' ? g.content : '';
 }
-async function runModel(input,opts){
-  try{return await generator(input,opts);}
-  catch(e){
-    if(runtime&&runtime.device==='webgpu'&&/webgpu|ortrun/i.test(String(e&&e.message))){
-      try{await generator.dispose?.();}catch(_){}
-      generator=null;
-      throw needCpuConsent('GPU marking failed on this device ('+String(e.message).slice(0,100)+').');
-    }
-    throw e;
+function getIds() {
+  if (tokenIds) return tokenIds;
+  const f = ws => [...new Set(ws.map(w => llm.tokenizer.encode(w)[0]).filter(Number.isInteger))];
+  tokenIds = { yes: f(['Yes', 'yes', 'YES']), no: f(['No', 'no', 'NO']) };
+  return tokenIds;
+}
+const half = x => { const s = x >> 15 ? -1 : 1, e = (x >> 10) & 31, f = x & 1023; return e === 0 ? s * 5.960464477539063e-8 * f : e === 31 ? (f ? NaN : s * Infinity) : s * 2 ** (e - 15) * (1 + f / 1024); };
+
+// Probability that the model's first word is Yes rather than No (no text parsing, so it cannot "ramble").
+async function yesNoProb(question, point, answer) {
+  const msgs = [
+    { role: 'system', content: 'You are a strict examination marker. Decide whether the pupil answer states the marking point. Equivalent wording counts. Wrong or contradictory statements do not. Reply Yes or No.' },
+    { role: 'user', content: 'Question: ' + question + '\nMarking point: ' + point + '\nPupil answer: ' + answer + '\nDoes the pupil answer state the marking point?' }];
+  try {
+    const inputs = llm.tokenizer.apply_chat_template(msgs, { add_generation_prompt: true, return_dict: true });
+    const out = await llm.model(inputs);
+    const dims = out.logits.dims, S = dims[1], V = dims[2], d = out.logits.data, off = (S - 1) * V;
+    const val = i => d instanceof Uint16Array ? half(d[off + i]) : Number(d[off + i]);
+    const { yes, no } = getIds();
+    const mx = Math.max(...[...yes, ...no].map(val));
+    const sum = a => a.reduce((s, i) => s + Math.exp(val(i) - mx), 0);
+    const y = sum(yes), n = sum(no);
+    out.logits.dispose?.();
+    return { pYes: y / (y + n), method: 'logits' };
+  } catch (e) {
+    if (/webgpu|ortrun/i.test(String(e && e.message))) throw e;
+    const t = textOf(await llm(msgs, { max_new_tokens: 3, do_sample: false, return_full_text: false })).trim();
+    if (/^\W*yes/i.test(t)) return { pYes: 1, method: 'text:' + t };
+    if (/^\W*no/i.test(t)) return { pYes: 0, method: 'text:' + t };
+    throw new Error('The LLM gave no usable Yes/No (raw reply: "' + t.slice(0, 40) + '"). Logit error: ' + String(e && e.message).slice(0, 80));
   }
 }
-function textOf(output){
-  const g=Array.isArray(output)?output[0]?.generated_text:output?.generated_text;
-  if(typeof g==='string')return g;
-  if(Array.isArray(g)){const a=[...g].reverse().find(i=>i&&i.role==='assistant');return typeof a?.content==='string'?a.content:'';}
-  return g&&typeof g.content==='string'?g.content:'';
+
+async function embed(texts) { const t = await embedder(texts, { pooling: 'mean', normalize: true }); return t.tolist(); }
+const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const r2 = x => x == null ? null : Math.round(x * 100) / 100;
+function clauses(answer) {
+  const sentences = answer.split(/[.;!?\n]+/).map(s => s.trim()).filter(Boolean);
+  const parts = answer.split(/[.;!?\n]+|,|\band\b|\bbut\b|\bbecause\b|\bso\b/i).map(s => s.trim()).filter(Boolean);
+  return [...new Set([answer, ...sentences, ...parts])].filter(s => s.length >= 3);
 }
-self.onmessage=async(event)=>{
-  const message=event.data||{};
-  try{
-    if(message.type==='load'){
-      if(generator){self.postMessage({type:'loaded',runtime});return;}
-      if(loadPromise){await loadPromise;self.postMessage({type:'loaded',runtime});return;}
-      loadPromise=(async()=>{
-        runtime=await chooseRuntime(message.forceDevice);
-        self.postMessage({type:'status',message:'Checking the browser cache for '+MODEL_ID+' ('+runtime.device.toUpperCase()+', '+runtime.approximateModelSize+'). Only files not already cached are downloaded.'});
-        const g=await pipeline('text-generation',MODEL_ID,{device:runtime.device,dtype:runtime.dtype,progress_callback:(progress)=>{
-          const safe={status:progress.status||'',name:progress.name||'',file:progress.file||'',progress:Number.isFinite(progress.progress)?progress.progress:null,loaded:Number.isFinite(progress.loaded)?progress.loaded:null,total:Number.isFinite(progress.total)?progress.total:null};
-          self.postMessage({type:'progress',progress:safe});
-        }});
-        if(runtime.device==='webgpu'){
-          // Warm-up: GPU failures such as the OrtRun/validation error only appear on the first real run.
-          try{await g([{role:'user',content:'Hi'}],{max_new_tokens:1,do_sample:false});}
-          catch(e){try{await g.dispose?.();}catch(_){}throw needCpuConsent('A GPU test run failed on this device ('+String(e&&e.message||e).slice(0,100)+').');}
-        }
-        return g;
-      })();
-      generator=await loadPromise;loadPromise=null;
-      self.postMessage({type:'loaded',runtime});return;
+const NEG = /\b(not|no|never|cannot|can't|don't|doesn't|isn't|without)\b/i;
+
+async function mark(p) {
+  const max = Number(p.maxMarks);
+  if (!Number.isFinite(max) || max < 0 || max > 100) throw new Error('Maximum marks must be between 0 and 100.');
+  const points = (p.markingPoints || []).filter(x => x && String(x.text || '').trim() && Number(x.marks) > 0);
+  if (!String(p.question || '').trim() || !points.length) throw new Error('Enter the question and at least one marking point.');
+  const answer = String(p.studentAnswer || '').trim();
+  if (!answer) return { score: 0, max_score: max, points: [], needs_teacher_review: false, flags: ['blank_answer'] };
+  if (!embedder) throw new Error('Load the light marker first.');
+  const th = { ...DEFAULTS, ...(p.thresholds || {}) };
+  const cl = clauses(answer);
+  const vecs = await embed([...cl, ...points.map(x => x.text)]);
+  const cv = vecs.slice(0, cl.length), pv = vecs.slice(cl.length);
+  const flags = [];
+  const rows = [];
+  for (let i = 0; i < points.length; i++) {
+    const pt = points[i];
+    let best = -1, bi = 0;
+    cv.forEach((v, j) => { const s = dot(v, pv[i]); if (s > best) { best = s; bi = j; } });
+    let pYes = null, method = null, llmError = null;
+    if (llm) {
+      try { const r = await yesNoProb(p.question, pt.text, answer); pYes = r.pYes; method = r.method; }
+      catch (e) {
+        llmError = String(e && e.message || e).slice(0, 160);
+        if (/webgpu|ortrun/i.test(llmError)) { try { await llm.dispose?.(); } catch (_) {} llm = null; post('fallback', { reason: 'GPU marking failed on this device (' + llmError.slice(0, 80) + ').', size: WASM.approximateModelSize }); }
+        flags.push('llm_unavailable');
+      }
     }
-    if(message.type==='grade'){
-      if(!generator)throw new Error('Load the model before running a marking test.');
-      const {subject,level,question,maxMarks,markingGuide,studentAnswer}=message.payload||{};
-      const maximum=Number(maxMarks);
-      if(!Number.isFinite(maximum)||maximum<0||maximum>100)throw new Error('Maximum marks must be between 0 and 100.');
-      const points=Array.isArray((message.payload||{}).markingPoints)?message.payload.markingPoints.filter(p=>p&&String(p.text||'').trim()&&Number(p.marks)>0):[];
-      if(!String(question||'').trim()||(!points.length&&!String(markingGuide||'').trim()))throw new Error('Enter the question and either marking points or a marking guide.');
-      if(!String(studentAnswer||'').trim()){
-        self.postMessage({type:'result',text:JSON.stringify({score:0,max_score:maximum,rationale:'The pupil answer is blank.',evidence:'No answer supplied.',needs_teacher_review:false,flags:['blank_answer']},null,2),runtime});return;
-      }
-      if(points.length){
-        // Small-model-friendly mode: one short YES/NO check per marking point; the score is added up in code.
-        let score=0;const lines=[],flags=[];
-        for(const p of points){
-          const msgs=[{role:'system',content:'You check whether a pupil answer states one marking point. Equivalent wording counts. Reply with one word only: YES or NO.'},
-            {role:'user',content:'Marking point: '+p.text+'\nPupil answer: '+studentAnswer+'\nDoes the pupil answer state this marking point?'}];
-          const verdict=textOf(await runModel(msgs,{max_new_tokens:3,do_sample:false,return_full_text:false})).trim();
-          if(/^\W*yes/i.test(verdict)){score+=Number(p.marks);lines.push('Awarded '+p.marks+' for: '+p.text+'.');}
-          else if(/^\W*no/i.test(verdict))lines.push('Not awarded: '+p.text+'.');
-          else{lines.push('Unclear reply for: '+p.text+' (no mark given).');flags.push('unclear_model_reply');}
-        }
-        if(points.reduce((s,p)=>s+Number(p.marks),0)!==maximum)flags.push('points_total_differs_from_max');
-        score=Math.min(score,maximum);
-        self.postMessage({type:'result',valid:true,runtime,text:JSON.stringify({score,max_score:maximum,rationale:lines.join(' '),evidence:'Per-point YES/NO check of the pupil answer.',needs_teacher_review:true,flags},null,2)});return;
-      }
-      const system=[
-        'You are a careful school examination marking assistant. Mark ONE pupil answer using ONLY the supplied teacher marking guide.',
-        'Identify each distinct marking point satisfied by the pupil. Award marks only for points supported by the answer. Accept equivalent wording.',
-                'For this question, judge the meaning, not exact wording. Do not add facts the pupil did not state.',
-        'Return exactly one JSON object and nothing else. Do not write Markdown fences or repeat the question.',
-        'Required JSON keys: score (number), max_score (number), rationale (string), evidence (string), needs_teacher_review (boolean), flags (array of strings).',
-        'The score must be between 0 and max_score. max_score must equal the supplied maximum.'
-      ].join(' ');
-      const user=[
-        'SUBJECT: '+(subject||'Not specified'),
-        'GRADE: '+(level||'Not specified'),
-        'QUESTION: '+question,
-        'MAXIMUM MARKS: '+maximum,
-        'TEACHER MARKING GUIDE: '+markingGuide,
-        'PUPIL ANSWER: '+studentAnswer,
-        'Return one JSON object now. Award marks for every guide point clearly expressed, including equivalent wording.'
-      ].join('\n');
-      // Pass structured chat messages to the pipeline. It applies the model's chat
-      // template itself; manually templating to a string and tokenizing that string
-      // again can add special tokens twice and confuse instruction-following.
-      const messages=[{role:'system',content:system},{role:'user',content:user}];
-      // Prefill the reply with the start of the JSON so a 0.5B model cannot just echo the prompt.
-      const prompt=generator.tokenizer.apply_chat_template(messages,{tokenize:false,add_generation_prompt:true})+'{"score":';
-      const output=await runModel(prompt,{max_new_tokens:140,do_sample:false,return_full_text:false});
-      const generated=Array.isArray(output)?output[0]?.generated_text:output?.generated_text;
-      let raw='';
-      if(typeof generated==='string')raw=generated;
-      else if(Array.isArray(generated)){
-        const assistant=[...generated].reverse().find(item=>item&&item.role==='assistant');
-        raw=typeof assistant?.content==='string'?assistant.content:'';
-      }else if(generated&&typeof generated==='object'){
-        raw=typeof generated.content==='string'?generated.content:'';
-      }else raw=String(generated??'');
-      raw='{"score":'+raw;
-      const checked=extractMarkingJSON(raw,maximum);
-      if(!checked.valid){
-        self.postMessage({type:'result',text:'MARKING FAILED — NO SCORE ACCEPTED\n'+checked.reason+'\n\nRaw model response:\n'+(raw||'[empty response]'),runtime,valid:false});return;
-      }
-      self.postMessage({type:'result',text:JSON.stringify(checked.result,null,2),runtime,valid:true});
+    let award, sure, why = [];
+    if (pYes == null) {
+      award = best >= th.embHigh; sure = best >= th.embLightSure || best < th.embLow;
+      why.push('meaning-match only (no LLM second opinion)');
+    } else {
+      const eY = best >= th.embHigh, eN = best < th.embLow, lY = pYes >= th.pHigh, lN = pYes <= th.pLow;
+      if (eY && lY) { award = true; sure = true; }
+      else if (eN && lN) { award = false; sure = true; }
+      else { award = pYes >= 0.5; sure = false; why.push('the two checks do not clearly agree'); }
     }
-  }catch(error){
-    loadPromise=null;
-    if(error&&error.fallback){self.postMessage({type:'fallback',reason:error.message,size:WASM.approximateModelSize});return;}
-    self.postMessage({type:'error',message:error&&error.message?error.message:String(error)});
+    if (NEG.test(cl[bi])) { sure = false; why.push('evidence contains a negation word'); }
+    rows.push({ point: pt.text, marks: Number(pt.marks), awarded: award ? Number(pt.marks) : 0, confident: sure, review_reasons: sure ? [] : why,
+      evidence_clause: cl[bi], meaning_similarity: r2(best), llm_p_yes: r2(pYes), llm_method: method, llm_error: llmError });
+  }
+  const score = Math.min(rows.reduce((s, r) => s + r.awarded, 0), max);
+  if (points.reduce((s, x) => s + Number(x.marks), 0) !== max) flags.push('points_total_differs_from_max');
+  flags.push('thresholds_uncalibrated');
+  return { score, max_score: max, needs_teacher_review: rows.some(r => !r.confident), flags: [...new Set(flags)], points: rows,
+    mode: llm ? 'meaning-match + LLM yes/no' : 'meaning-match only' };
+}
+
+self.onmessage = async ({ data: m }) => {
+  try {
+    if (m.type === 'load_light') { await loadLight(); post('light_loaded'); }
+    else if (m.type === 'load_llm') { await loadLLM(m.forceDevice); post('llm_loaded', { runtime }); }
+    else if (m.type === 'mark') { post('result', { text: JSON.stringify(await mark(m.payload || {}), null, 2) }); }
+  } catch (e) {
+    if (e && e.fallback) post('fallback', { reason: e.message, size: WASM.approximateModelSize });
+    else post('error', { message: e && e.message ? e.message : String(e) });
   }
 };
