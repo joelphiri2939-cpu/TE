@@ -64,9 +64,20 @@ self.onmessage=async(event)=>{
         'PUPIL ANSWER: '+studentAnswer,
         'Return one JSON object now. Award marks for every guide point clearly expressed, including equivalent wording.'
       ].join('\n');
-      const prompt=generator.tokenizer.apply_chat_template([{role:'system',content:system},{role:'user',content:user}],{tokenize:false,add_generation_prompt:true});
-      const output=await generator(prompt,{max_new_tokens:220,do_sample:false,temperature:0.0,repetition_penalty:1.08,return_full_text:false});
-      const raw=Array.isArray(output)?String(output[0]?.generated_text??''):String(output?.generated_text??output??'');
+      // Pass structured chat messages to the pipeline. It applies the model's chat
+      // template itself; manually templating to a string and tokenizing that string
+      // again can add special tokens twice and confuse instruction-following.
+      const messages=[{role:'system',content:system},{role:'user',content:user}];
+      const output=await generator(messages,{max_new_tokens:180,do_sample:false,repetition_penalty:1.05,return_full_text:false});
+      const generated=Array.isArray(output)?output[0]?.generated_text:output?.generated_text;
+      let raw='';
+      if(typeof generated==='string')raw=generated;
+      else if(Array.isArray(generated)){
+        const assistant=[...generated].reverse().find(item=>item&&item.role==='assistant');
+        raw=typeof assistant?.content==='string'?assistant.content:'';
+      }else if(generated&&typeof generated==='object'){
+        raw=typeof generated.content==='string'?generated.content:'';
+      }else raw=String(generated??'');
       const checked=extractMarkingJSON(raw,maximum);
       if(!checked.valid){
         self.postMessage({type:'result',text:'MARKING FAILED — NO SCORE ACCEPTED\n'+checked.reason+'\n\nRaw model response:\n'+(raw||'[empty response]'),runtime,valid:false});return;
