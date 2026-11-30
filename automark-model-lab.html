@@ -54,12 +54,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#14231c;color:#e9f5ed
 </main>
 <script type="module">
 const $=id=>document.getElementById(id);
-const worker=new Worker('./ui/automark-marker-worker.js',{type:'module'});
+let worker=null;
 let lightReady=false,llmReady=false,busy=false,cpuMode=false;
 try{cpuMode=localStorage.getItem('automark-cpu-ok')==='1';}catch(e){}
 const setStatus=m=>{$('status').textContent=m;};
 async function persist(){try{if(navigator.storage&&navigator.storage.persist&&!(await navigator.storage.persisted()))await navigator.storage.persist();}catch(e){}}
-worker.onmessage=({data})=>{
+const onMsg=({data})=>{
   if(data.type==='status')setStatus(data.message);
   if(data.type==='progress'){const p=data.progress||{};if(p.progress!=null)$('bar').style.width=Math.max(0,Math.min(100,p.progress))+'%';setStatus('Model file: '+(p.file||'asset')+(p.progress==null?'':' — '+Math.round(p.progress)+'%'));}
   if(data.type==='light_loaded'){busy=false;lightReady=true;$('lightBtn').textContent='Light marker ready';$('lightBtn').disabled=true;$('llmBtn').disabled=false;$('runBtn').disabled=false;$('bar').style.width='100%';setStatus('Light marker ready.');}
@@ -68,11 +68,20 @@ worker.onmessage=({data})=>{
   if(data.type==='result'){$('output').textContent=data.text;$('runBtn').disabled=false;}
   if(data.type==='error'){busy=false;setStatus('Error: '+data.message);$('lightBtn').disabled=lightReady;$('llmBtn').disabled=llmReady||!lightReady;$('runBtn').disabled=!lightReady;$('output').textContent='The test did not complete. See the status above.';}
 };
-worker.onerror=e=>{busy=false;setStatus('Worker error: '+(e.message||'unknown'));$('lightBtn').disabled=lightReady;$('runBtn').disabled=!lightReady;};
+const onErr=e=>{busy=false;setStatus('Worker error: '+(e.message||'the worker script failed to start')+(e.filename?'\nFile: '+e.filename+(e.lineno?' line '+e.lineno:''):''));$('lightBtn').disabled=lightReady;$('runBtn').disabled=!lightReady;};
 $('llmBtn').disabled=true;
-$('lightBtn').onclick=async()=>{if(busy)return;busy=true;$('lightBtn').disabled=true;$('bar').style.width='0%';await persist();worker.postMessage({type:'load_light'});};
-$('llmBtn').onclick=async()=>{if(busy)return;busy=true;$('llmBtn').disabled=true;$('bar').style.width='0%';await persist();worker.postMessage({type:'load_llm',forceDevice:cpuMode?'wasm':undefined});};
+// Find the worker script (same folder as this page, or ui/) and report clearly if it is missing.
+(async()=>{
+  for(const u of ['./automark-marker-worker.js','./ui/automark-marker-worker.js']){
+    try{const r=await fetch(u,{cache:'no-store'});if(r.ok){worker=new Worker(u,{type:'module'});worker.onmessage=onMsg;worker.onerror=onErr;setStatus('Ready. Worker found at '+u+'.');return;}}catch(e){}
+  }
+  setStatus('Could not find automark-marker-worker.js. Upload it to the same folder as this HTML file (or into ui/), then reload.');
+  $('lightBtn').disabled=true;
+})();
+$('lightBtn').onclick=async()=>{if(busy||!worker)return;busy=true;$('lightBtn').disabled=true;$('bar').style.width='0%';await persist();worker.postMessage({type:'load_light'});};
+$('llmBtn').onclick=async()=>{if(busy||!worker)return;busy=true;$('llmBtn').disabled=true;$('bar').style.width='0%';await persist();worker.postMessage({type:'load_llm',forceDevice:cpuMode?'wasm':undefined});};
 $('runBtn').onclick=()=>{
+  if(!worker)return;
   const markingPoints=$('points').value.split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const i=l.indexOf('|');return i>0&&Number.isFinite(Number(l.slice(0,i)))?{marks:Number(l.slice(0,i)),text:l.slice(i+1).trim()}:{marks:1,text:l};});
   $('runBtn').disabled=true;$('output').textContent='Marking locally…';
   worker.postMessage({type:'mark',payload:{question:$('question').value,maxMarks:Number($('maxMarks').value),markingPoints,studentAnswer:$('answer').value}});
