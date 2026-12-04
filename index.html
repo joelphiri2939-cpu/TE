@@ -2350,6 +2350,103 @@ html.tm-lite .tm-fp { animation: none !important; }
     }
   }
 
+
+  /* TeachMate 3.0 — restrained editorial glass direction */
+  #splash-screen {
+    background:
+      radial-gradient(ellipse at 18% 18%, rgba(107,130,165,.20), transparent 42%),
+      radial-gradient(ellipse at 82% 78%, rgba(191,155,118,.12), transparent 38%),
+      linear-gradient(145deg, #111a28 0%, #172635 54%, #172b32 100%);
+    color: #f3f5f7;
+  }
+  #splash-screen::before,
+  #splash-screen::after { display: none !important; }
+  #splash-screen .splash-logo {
+    width: min(88vw, 340px);
+    padding: 38px 28px 34px;
+    border-radius: 20px;
+    background: rgba(235,242,248,.075);
+    border: 1px solid rgba(235,242,248,.22);
+    box-shadow: 0 22px 55px rgba(3,10,18,.22), inset 0 1px 0 rgba(255,255,255,.16);
+    backdrop-filter: blur(30px) saturate(125%);
+    -webkit-backdrop-filter: blur(30px) saturate(125%);
+    animation: tmCardEnter .65s ease-out both;
+  }
+  #splash-screen .splash-logo::before {
+    content: "";
+    position: absolute;
+    inset: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    background: linear-gradient(135deg, rgba(255,255,255,.075), transparent 42%, rgba(199,169,137,.045));
+  }
+  .tm-loader-mark {
+    width: 82px;
+    height: 82px;
+    margin-bottom: 25px;
+    border-radius: 22px;
+    color: #d9e8e7;
+    background: rgba(220,232,236,.075);
+    border: 1px solid rgba(220,232,236,.2);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.13);
+  }
+  .tm-loader-mark svg { width: 48px; height: 48px; }
+  .tm-loader-mark svg path:last-child { stroke: #d6b99a; }
+  #splash-screen .splash-title {
+    color: #f5f6f7;
+    background: none;
+    -webkit-text-fill-color: currentColor;
+    font-size: clamp(2rem, 8vw, 2.45rem);
+    letter-spacing: -.045em;
+  }
+  #splash-screen .tm-splash-version {
+    color: #e3d1bb;
+    background: rgba(199,169,137,.11);
+    border: 1px solid rgba(214,185,154,.3);
+  }
+  .tm-loader-kicker {
+    color: #b9c9ce;
+    font-size: .62rem;
+    letter-spacing: .23em;
+  }
+  #splash-screen .splash-subtitle {
+    max-width: 300px;
+    margin-top: 25px;
+    color: rgba(238,243,246,.78);
+    font-size: .91rem;
+    letter-spacing: .005em;
+    line-height: 1.7;
+  }
+  #splash-screen .splash-progress { width: min(72vw, 250px); margin-top: 30px; }
+  #splash-screen .progress-bar {
+    height: 3px;
+    background: rgba(240,245,248,.16);
+    border: 0;
+  }
+  #splash-screen #progress-fill {
+    background: linear-gradient(90deg, #b7d5d2, #d6b99a);
+    box-shadow: 0 0 9px rgba(183,213,210,.22);
+  }
+  #splash-screen .progress-text {
+    color: rgba(224,232,236,.62);
+    font-size: .72rem;
+    letter-spacing: .08em;
+  }
+  .tm-loader-footer {
+    color: rgba(224,232,236,.38);
+    font-size: .58rem;
+    letter-spacing: .22em;
+  }
+  body.tm-splash-active #tm-theme-toggle { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }
+  @media (max-width: 480px) {
+    #splash-screen .splash-logo { width: min(86vw, 320px); padding: 32px 22px 29px; }
+    .tm-loader-mark { width: 74px; height: 74px; }
+    .tm-loader-mark svg { width: 44px; height: 44px; }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    #splash-screen .splash-logo { background: rgba(31,45,59,.94); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  }
+
 </style>
 
 <div id="splash-screen" role="status" aria-live="polite" aria-label="TeachMate is loading">
@@ -12898,6 +12995,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Splash screen (optional UX)
   const splashScreen = document.getElementById('splash-screen');
   if (splashScreen) {
+    document.body.classList.add('tm-splash-active');
     const progressFill = document.getElementById('progress-fill');
     let progress = 0;
     const interval = setInterval(() => {
@@ -12906,7 +13004,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (progress >= 100) {
         clearInterval(interval);
         splashScreen.style.opacity = '0';
-        setTimeout(() => splashScreen.style.display = 'none', 1200);
+        setTimeout(() => {
+          splashScreen.style.display = 'none';
+          document.body.classList.remove('tm-splash-active');
+        }, 700);
       }
     }, 300);
   }
@@ -12923,7 +13024,7 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('service-worker.js')
       .then(reg => {
         console.log('Service Worker registered', reg.scope);
-        showSwMessage(`✅ Service Worker registered successfully! Scope: ${reg.scope}`, 'success');
+        // Successful registration is logged quietly; avoid interrupting the launch screen.
       })
       .catch(err => {
         console.error('Service Worker failed', err);
