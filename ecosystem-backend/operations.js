@@ -24,13 +24,15 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   };
   const schoolPath=(schoolId, collection, id='') => 'schools/'+schoolId+'/'+collection+(id?'/'+id:'');
   const minorAmount = v => Number.isSafeInteger(v) && v >= 0 && v <= 100000000000;
+  const validDate = v => typeof v === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+  const expenseCategories = new Set(['salaries','teaching_materials','utilities','maintenance','transport','food','infrastructure','administration','other']);
 
   // Finance: all money values are integer minor units (ngwee for ZMW).
   app.post('/schools/:schoolId/expenses', authenticate, manager, asyncRoute(async(req,res)=>{
     const b=req.body||{};
-    if(!validId(req.params.schoolId)||!validId(b.category)||!minorAmount(b.amountMinor)||typeof b.description!=='string'||!b.description.trim()) return res.status(400).json({error:'Invalid expense data'});
+    if(!validId(req.params.schoolId)||!expenseCategories.has(b.category)||!minorAmount(b.amountMinor)||b.amountMinor<=0||!validDate(b.date)||typeof b.description!=='string'||!b.description.trim()||b.description.length>2000) return res.status(400).json({error:'Invalid expense data'});
     const ref=db.collection(schoolPath(req.params.schoolId,'expenses')).doc();
-    await ref.create({date:String(b.date||new Date().toISOString().slice(0,10)),category:b.category,description:b.description.trim().slice(0,500),supplier:String(b.supplier||'').slice(0,200),amountMinor:b.amountMinor,currency:b.currency==='ZMW'?'ZMW':'ZMW',paymentMethod:String(b.paymentMethod||'').slice(0,40),receiptPath:null,status:'pending',enteredBy:req.auth.uid,approvedBy:null,createdAt:ts(),updatedAt:ts()});
+    await ref.create({date:b.date,category:b.category,description:b.description.trim().slice(0,500),supplier:String(b.supplier||'').slice(0,200),amountMinor:b.amountMinor,currency:b.currency==='ZMW'?'ZMW':'ZMW',paymentMethod:String(b.paymentMethod||'').slice(0,40),receiptPath:null,status:'pending',enteredBy:req.auth.uid,approvedBy:null,createdAt:ts(),updatedAt:ts()});
     await writeAudit(req.params.schoolId,{action:'expense_submitted',recordId:ref.id,performedBy:req.auth.uid,amountMinor:b.amountMinor});
     res.status(201).json({id:ref.id,status:'pending'});
   }));
@@ -44,7 +46,7 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   }));
   app.post('/schools/:schoolId/payroll-periods',authenticate,manager,asyncRoute(async(req,res)=>{
     const {periodId,periodStart,periodEnd,payments}=req.body||{};
-    if(!validId(periodId)||typeof periodStart!=='string'||typeof periodEnd!=='string'||Number.isNaN(Date.parse(periodStart))||Number.isNaN(Date.parse(periodEnd))||periodEnd<periodStart||!Array.isArray(payments)||payments.length>500) return res.status(400).json({error:'Invalid payroll period'});
+    if(!validId(periodId)||!validDate(periodStart)||!validDate(periodEnd)||periodEnd<periodStart||!Array.isArray(payments)||payments.length>500) return res.status(400).json({error:'Invalid payroll period'});
     const batch=db.batch(), periodRef=db.doc(schoolPath(req.params.schoolId,'payrollPeriods',periodId));
     batch.create(periodRef,{periodId,periodStart,periodEnd,status:'draft',createdBy:req.auth.uid,createdAt:ts(),currency:'ZMW'});
     const seen=new Set();
