@@ -24,7 +24,12 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   };
   const schoolPath=(schoolId, collection, id='') => 'schools/'+schoolId+'/'+collection+(id?'/'+id:'');
   const minorAmount = v => Number.isSafeInteger(v) && v >= 0 && v <= 100000000000;
-  const validDate = v => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v + 'T00:00:00Z'));
+  const validDate = v => {
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+    const [year, month, day] = v.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  };
   const expenseCategories = new Set(['salaries','teaching_materials','utilities','maintenance','transport','food','infrastructure','administration','other']);
 
   // Finance: all money values are integer minor units (ngwee for ZMW).
