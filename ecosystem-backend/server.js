@@ -128,7 +128,7 @@ app.get('/health', (_req, res) => res.json({ ok: true, service: 'teachmate-ecosy
 app.post('/schools/:schoolId/staff-attendance', authenticate, requireSchoolId, requireTeacherOrManager,
   asyncRoute(async (req, res) => {
     const { teacherId, date, status, checkIn, checkOut, remarks } = req.body || {};
-    const targetTeacherId = req.actor.role === 'teacher' ? req.auth.uid : teacherId;
+    const targetTeacherId = String(req.actor.role || '').toLowerCase() === 'teacher' ? req.auth.uid : teacherId;
     if (!targetTeacherId || !validDate(date)) return res.status(400).json({ error: 'teacherId and YYYY-MM-DD date are required' });
     if (req.actor.role === 'teacher' && teacherId && teacherId !== req.auth.uid) {
       return res.status(403).json({ error: 'Teachers may only submit their own attendance' });
@@ -232,59 +232,7 @@ async function requireActiveTeacher(schoolId, teacherId) {
   return { ref, data: snap.data() };
 }
 
-app.post('/schools/:schoolId/teachers/:teacherId/revoke', authenticate, requireSchoolId, requireSchoolManager,
-  asyncRoute(async (req, res) => {
-    const { reason } = req.body || {};
-    if (typeof reason !== 'string' || reason.trim().length < 5 || reason.length > 1000) {
-      return res.status(400).json({ error: 'A reason between 5 and 1000 characters is required' });
-    }
-    const { teacherId } = req.params;
-    if (teacherId === req.auth.uid) return res.status(400).json({ error: 'You cannot revoke your own account' });
-    const teacherRef = db.doc('schools/' + req.schoolId + '/teachers/' + teacherId);
-    await db.runTransaction(async tx => {
-      const teacherSnap = await tx.get(teacherRef);
-      if (!teacherSnap.exists) throw Object.assign(new Error('Teacher membership not found'), { status: 404 });
-      const teacher = teacherSnap.data() || {};
-      if (teacher.accountStatus === 'revoked') throw Object.assign(new Error('Teacher is already revoked'), { status: 409 });
-      tx.set(teacherRef, {
-        accountStatus: 'revoked', status: 'inactive',
-        revokedAt: now(), revokedBy: req.auth.uid, revocationReason: reason.trim()
-      }, { merge: true });
-      // Do not disable the global Firebase account or mutate /users/{uid} here:
-      // a person may hold memberships in more than one school. Membership-level
-      // revocation is enforced by school-scoped authorization checks.
-    });
-    await writeAudit(req.schoolId, {
-      action: 'teacher_revoked', targetUid: teacherId,
-      performedBy: req.auth.uid, reason: reason.trim()
-    });
-    return res.json({ revoked: true, teacherId, authAccountDisabled: false });
-  })
-);
 
-app.post('/schools/:schoolId/expenses', authenticate, requireSchoolId, requireSchoolManager,
-  asyncRoute(async (req, res) => {
-    const b=req.body||{};
-    const categories=['salaries','teaching_materials','utilities','maintenance','transport','food','infrastructure','administration','other'];
-    if (!validDate(b.date) || !categories.includes(b.category) ||
-        !Number.isSafeInteger(b.amountMinor) || b.amountMinor <= 0 ||
-        typeof b.description !== 'string' || !b.description.trim() || b.description.length>2000) {
-      return res.status(400).json({error:'Valid date, category, positive integer amountMinor and description are required'});
-    }
-    const ref=db.collection('schools/'+req.schoolId+'/expenses').doc();
-    await ref.create({
-      date:b.date, category:b.category, description:b.description.trim(),
-      supplier:typeof b.supplier==='string'?b.supplier.slice(0,200):'',
-      amountMinor:b.amountMinor, currency:'ZMW',
-      paymentMethod:typeof b.paymentMethod==='string'?b.paymentMethod.slice(0,50):'',
-      paymentReference:typeof b.paymentReference==='string'?b.paymentReference.slice(0,120):'',
-      status:'pending', enteredBy:req.auth.uid, approvedBy:null,
-      createdAt:now(), updatedAt:now()
-    });
-    await writeAudit(req.schoolId,{action:'expense_submitted',recordId:ref.id,performedBy:req.auth.uid,amountMinor:b.amountMinor});
-    return res.status(201).json({id:ref.id,status:'pending'});
-  })
-);
 
 app.patch('/schools/:schoolId/expenses/:expenseId', authenticate, requireSchoolId, requireSchoolManager,
   asyncRoute(async (req,res)=>{
@@ -305,76 +253,9 @@ app.patch('/schools/:schoolId/expenses/:expenseId', authenticate, requireSchoolI
   })
 );
 
-app.post('/schools/:schoolId/payroll-periods', authenticate, requireSchoolId, requireSchoolManager,
-  asyncRoute(async(req,res)=>{
-    const {periodId,startDate,endDate,payments}=req.body||{};
-    if(typeof periodId!=='string'||!/^[A-Za-z0-9_-]{1,40}$/.test(periodId)||!validDate(startDate)||!validDate(endDate)||endDate<startDate||!Array.isArray(payments)||payments.length>500)
-      return res.status(400).json({error:'Invalid payroll period or payments'});
-    const periodRef=db.doc('schools/'+req.schoolId+'/payrollPeriods/'+periodId);
-    const batch=db.batch();
-    batch.create(periodRef,{periodId,startDate,endDate,status:'draft',createdBy:req.auth.uid,createdAt:now(),currency:'ZMW'});
-    const seen=new Set();
-    for(const p of payments){
-      if(!p||typeof p.teacherId!=='string'||seen.has(p.teacherId)||
-        !['basicMinor','allowancesMinor','deductionsMinor'].every(k=>Number.isSafeInteger(p[k])&&p[k]>=0))
-        return res.status(400).json({error:'Each teacher requires unique ID and non-negative integer payroll amounts'});
-      seen.add(p.teacherId);
-      const total=p.basicMinor+p.allowancesMinor-p.deductionsMinor;
-      if(total<0||!Number.isSafeInteger(total)) return res.status(400).json({error:'Invalid net pay'});
-      const {ref}=await requireActiveTeacher(req.schoolId,p.teacherId);
-      const paymentRef=periodRef.collection('payments').doc(p.teacherId);
-      batch.create(paymentRef,{
-        teacherId:p.teacherId,basicMinor:p.basicMinor,allowancesMinor:p.allowancesMinor,
-        deductionsMinor:p.deductionsMinor,grossMinor:p.basicMinor+p.allowancesMinor,
-        netMinor:total,status:'unpaid',createdAt:now()
-      });
-    }
-    await batch.commit();
-    await writeAudit(req.schoolId,{action:'payroll_period_created',periodId,performedBy:req.auth.uid,paymentCount:payments.length});
-    return res.status(201).json({periodId,status:'draft',paymentCount:payments.length});
-  })
-);
 
-app.patch('/schools/:schoolId/payroll-periods/:periodId/payments/:teacherId', authenticate, requireSchoolId, requireSchoolManager,
-  asyncRoute(async(req,res)=>{
-    const {status,paymentDate,paymentMethod,paymentReference}=req.body||{};
-    if(!['paid','partially_paid','unpaid'].includes(status)) return res.status(400).json({error:'Invalid payment status'});
-    if(status==='paid'&&!validDate(paymentDate)) return res.status(400).json({error:'A valid paymentDate is required'});
-    const ref=db.doc('schools/'+req.schoolId+'/payrollPeriods/'+req.params.periodId+'/payments/'+req.params.teacherId);
-    await db.runTransaction(async tx=>{
-      const snap=await tx.get(ref);
-      if(!snap.exists) throw Object.assign(new Error('Payroll record not found'),{status:404});
-      tx.update(ref,{status,paymentDate:paymentDate||null,paymentMethod:typeof paymentMethod==='string'?paymentMethod.slice(0,60):'',paymentReference:typeof paymentReference==='string'?paymentReference.slice(0,120):'',updatedAt:now(),updatedBy:req.auth.uid});
-    });
-    await writeAudit(req.schoolId,{action:'payroll_payment_'+status,targetUid:req.params.teacherId,periodId:req.params.periodId,performedBy:req.auth.uid});
-    return res.json({status});
-  })
-);
 
 // Academic year promotion is a reviewed, idempotent batch. It preserves history fields.
-app.post('/schools/:schoolId/promotion-batches', authenticate, requireSchoolId, requireSchoolManager,
-  asyncRoute(async(req,res)=>{
-    const {batchId,fromYear,toYear,promotions}=req.body||{};
-    if(typeof batchId!=='string'||!/^[A-Za-z0-9_-]{1,60}$/.test(batchId)||!fromYear||!toYear||fromYear===toYear||!Array.isArray(promotions)||!promotions.length||promotions.length>450)
-      return res.status(400).json({error:'Invalid promotion batch'});
-    const batchRef=db.doc('schools/'+req.schoolId+'/promotionBatches/'+batchId);
-    const existing=await batchRef.get();
-    if(existing.exists) return res.status(409).json({error:'Promotion batch ID already exists'});
-    const seen=new Set(), prepared=[];
-    for(const p of promotions){
-      if(!p||typeof p.studentId!=='string'||typeof p.fromClassId!=='string'||typeof p.toClassId!=='string'||seen.has(p.studentId))
-        return res.status(400).json({error:'Each student must have one valid promotion'});
-      seen.add(p.studentId);
-      const snap=await db.doc('schools/'+req.schoolId+'/students/'+p.studentId).get();
-      if(!snap.exists||snap.data().classId!==p.fromClassId)
-        return res.status(409).json({error:'Student missing or current class changed: '+p.studentId});
-      prepared.push({studentId:p.studentId,fromClassId:p.fromClassId,toClassId:p.toClassId});
-    }
-    await batchRef.create({batchId,fromYear,toYear,status:'draft',promotions:prepared,studentCount:prepared.length,createdBy:req.auth.uid,createdAt:now()});
-    await writeAudit(req.schoolId,{action:'promotion_batch_drafted',batchId,performedBy:req.auth.uid,studentCount:prepared.length});
-    return res.status(201).json({batchId,status:'draft',studentCount:prepared.length});
-  })
-);
 
 app.post('/schools/:schoolId/promotion-batches/:batchId/apply', authenticate, requireSchoolId, requireSchoolManager,
   asyncRoute(async(req,res)=>{
@@ -406,30 +287,6 @@ app.post('/schools/:schoolId/promotion-batches/:batchId/apply', authenticate, re
 // Homework authoring and marking use server-owned state transitions.
 // Student identity/session verification is deliberately separate and must be
 // completed before enabling public student submission routes.
-app.post('/schools/:schoolId/assignments', authenticate, requireSchoolId, requireTeacherOrManager,
-  asyncRoute(async(req,res)=>{
-    const b=req.body||{};
-    if(typeof b.classId!=='string'||typeof b.title!=='string'||!b.title.trim()||b.title.length>200||
-      !Array.isArray(b.questions)||!b.questions.length||b.questions.length>100||
-      !Number.isSafeInteger(b.maxMarks)||b.maxMarks<=0||!validDate(b.dueDate))
-      return res.status(400).json({error:'Invalid assignment fields'});
-    if(req.actor.role==='teacher'){
-      const t=await requireActiveTeacher(req.schoolId,req.auth.uid);
-      const assigned=t.data.assignedClasses||t.data.classes||[];
-      if(!Array.isArray(assigned)||!assigned.includes(b.classId)) return res.status(403).json({error:'Class is not assigned to this teacher'});
-    }
-    const cleanQuestions=b.questions.map((q,i)=>{
-      if(!q||typeof q.prompt!=='string'||!q.prompt.trim()||q.prompt.length>5000||!Number.isSafeInteger(q.marks)||q.marks<=0)
-        throw Object.assign(new Error('Invalid question at index '+i),{status:400});
-      return {id:String(q.id||('q'+(i+1))).slice(0,80),type:['multiple_choice','short_answer','long_answer','numeric','math_expression','working'].includes(q.type)?q.type:'short_answer',prompt:q.prompt.trim(),marks:q.marks,options:Array.isArray(q.options)?q.options.slice(0,10).map(v=>String(v).slice(0,500)):[]};
-    });
-    if(cleanQuestions.reduce((n,q)=>n+q.marks,0)!==b.maxMarks) return res.status(400).json({error:'Question marks must add up to maxMarks'});
-    const ref=db.collection('schools/'+req.schoolId+'/assignments').doc();
-    await ref.create({classId:b.classId,subject:String(b.subject||'').slice(0,100),title:b.title.trim(),instructions:String(b.instructions||'').slice(0,10000),questions:cleanQuestions,maxMarks:b.maxMarks,dueDate:b.dueDate,status:'draft',teacherId:req.auth.uid,createdAt:now(),updatedAt:now(),version:1});
-    await writeAudit(req.schoolId,{action:'assignment_created',recordId:ref.id,performedBy:req.auth.uid,classId:b.classId});
-    return res.status(201).json({id:ref.id,status:'draft'});
-  })
-);
 
 app.post('/schools/:schoolId/assignments/:assignmentId/publish', authenticate, requireSchoolId, requireTeacherOrManager,
   asyncRoute(async(req,res)=>{
