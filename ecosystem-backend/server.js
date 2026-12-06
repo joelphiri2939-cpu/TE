@@ -130,7 +130,7 @@ app.post('/schools/:schoolId/staff-attendance', authenticate, requireSchoolId, r
     const { teacherId, date, status, checkIn, checkOut, remarks } = req.body || {};
     const targetTeacherId = String(req.actor.role || '').toLowerCase() === 'teacher' ? req.auth.uid : teacherId;
     if (!targetTeacherId || !validDate(date)) return res.status(400).json({ error: 'teacherId and YYYY-MM-DD date are required' });
-    if (req.actor.role === 'teacher' && teacherId && teacherId !== req.auth.uid) {
+    if (String(req.actor.role || '').toLowerCase() === 'teacher' && teacherId && teacherId !== req.auth.uid) {
       return res.status(403).json({ error: 'Teachers may only submit their own attendance' });
     }
     if (!['present', 'absent', 'late', 'excused', 'on_leave'].includes(status)) {
@@ -168,7 +168,7 @@ app.post('/schools/:schoolId/staff-attendance', authenticate, requireSchoolId, r
 app.post('/schools/:schoolId/leave-requests', authenticate, requireSchoolId, requireTeacherOrManager,
   asyncRoute(async (req, res) => {
     const { teacherId, category, startDate, endDate, reason } = req.body || {};
-    const targetTeacherId = req.actor.role === 'teacher' ? req.auth.uid : teacherId;
+    const targetTeacherId = String(req.actor.role || '').toLowerCase() === 'teacher' ? req.auth.uid : teacherId;
     if (!targetTeacherId || !validDate(startDate) || !validDate(endDate) || endDate < startDate) {
       return res.status(400).json({ error: 'Valid teacherId, startDate and endDate are required' });
     }
@@ -296,7 +296,7 @@ app.post('/schools/:schoolId/assignments/:assignmentId/publish', authenticate, r
       if(!snap.exists) throw Object.assign(new Error('Assignment not found'),{status:404});
       const data=snap.data();
       if(data.status!=='draft') throw Object.assign(new Error('Only draft assignments can be published'),{status:409});
-      if(req.actor.role==='teacher'&&data.teacherId!==req.auth.uid) throw Object.assign(new Error('Only the author may publish this assignment'),{status:403});
+      if(String(req.actor.role || '').toLowerCase()==='teacher'&&data.teacherId!==req.auth.uid) throw Object.assign(new Error('Only the author may publish this assignment'),{status:403});
       tx.update(ref,{status:'published',publishedAt:now(),publishedBy:req.auth.uid,updatedAt:now()});
     });
     await writeAudit(req.schoolId,{action:'assignment_published',recordId:ref.id,performedBy:req.auth.uid});
@@ -315,7 +315,7 @@ app.post('/schools/:schoolId/assignments/:assignmentId/submissions/:studentId/ma
       const [a,s]=await Promise.all([tx.get(assignmentRef),tx.get(submissionRef)]);
       if(!a.exists||!s.exists) throw Object.assign(new Error('Assignment or submission not found'),{status:404});
       const ad=a.data();
-      if(req.actor.role==='teacher'&&ad.teacherId!==req.auth.uid) throw Object.assign(new Error('You may only mark your own assignments'),{status:403});
+      if(String(req.actor.role || '').toLowerCase()==='teacher'&&ad.teacherId!==req.auth.uid) throw Object.assign(new Error('You may only mark your own assignments'),{status:403});
       if(marks>ad.maxMarks) throw Object.assign(new Error('Marks exceed maximum'),{status:400});
       const total=questionMarks.reduce((n,q)=>n+(Number.isSafeInteger(q.marks)&&q.marks>=0?q.marks:NaN),0);
       if(!Number.isFinite(total)||total!==marks) throw Object.assign(new Error('Question marks must equal total marks'),{status:400});
