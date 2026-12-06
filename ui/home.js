@@ -143,7 +143,8 @@
     { id: 'attendance', n: 'att', t: 'Attendance Register', d: 'Mark and review daily attendance', c: 'var(--tm-mint)', i: 'var(--tm-mint-i)' },
     { id: 'class-management', n: 'users', t: 'Class Management', d: 'Students and class rosters', c: 'var(--tm-violet)', i: 'var(--tm-violet-i)' },
     { id: 'results', n: 'chart', t: 'Results Tracking', d: 'Enter marks, make report cards', c: 'var(--tm-amber)', i: 'var(--tm-amber-i)' },
-    { id: 'fees', n: 'cash', t: 'Fees Tracking (ZMW)', d: 'See who has paid and who owes', c: 'var(--tm-pink)', i: 'var(--tm-pink-i)' }
+    { id: 'fees', n: 'cash', t: 'Fees Tracking (ZMW)', d: 'See who has paid and who owes', c: 'var(--tm-pink)', i: 'var(--tm-pink-i)' },
+    { id: 'homework', n: 'book', t: 'Homework & Marking', d: 'Publish assignments and mark student work', c: 'var(--tm-violet)', i: 'var(--tm-violet-i)' }
   ];
 
   function Stat(p) {
