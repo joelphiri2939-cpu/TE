@@ -112,6 +112,8 @@ async function writeAudit(schoolId, event) {
   });
 }
 
+require('./operations')({ app, admin, db, authenticate, loadSchoolActor, writeAudit, asyncRoute });
+
 app.get('/health', (_req, res) => res.json({ ok: true, service: 'teachmate-ecosystem-backend' }));
 
 // One authoritative attendance record per staff member per calendar day.
