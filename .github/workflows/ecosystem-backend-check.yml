@@ -18,5 +18,4 @@ jobs:
         with:
           node-version: 20
       - run: npm install --ignore-scripts
-      - run: npm ci --ignore-scripts
       - run: npm run check
