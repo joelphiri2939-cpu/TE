@@ -234,7 +234,7 @@ app.post('/schools/:schoolId/teachers/:teacherId/revoke', authenticate, requireS
     const teacherRef = db.doc('schools/' + req.schoolId + '/teachers/' + teacherId);
     const userRef = db.doc('users/' + teacherId);
     await db.runTransaction(async tx => {
-      const [teacherSnap, userSnap] = await Promise.all([tx.get(teacherRef), tx.get(userRef)]);
+      const teacherSnap = await tx.get(teacherRef);
       if (!teacherSnap.exists) throw Object.assign(new Error('Teacher membership not found'), { status: 404 });
       const teacher = teacherSnap.data() || {};
       if (teacher.accountStatus === 'revoked') throw Object.assign(new Error('Teacher is already revoked'), { status: 409 });
@@ -242,11 +242,9 @@ app.post('/schools/:schoolId/teachers/:teacherId/revoke', authenticate, requireS
         accountStatus: 'revoked', status: 'inactive',
         revokedAt: now(), revokedBy: req.auth.uid, revocationReason: reason.trim()
       }, { merge: true });
-      // Only deactivate the global user when their primary school matches AND no
-      // other active membership exists. This endpoint deliberately leaves global Auth enabled.
-      if (userSnap.exists && userSnap.data().schoolId === req.schoolId) {
-        tx.set(userRef, { accountStatus: 'revoked', updatedAt: now() }, { merge: true });
-      }
+      // Do not disable the global Firebase account or mutate /users/{uid} here:
+      // a person may hold memberships in more than one school. Membership-level
+      // revocation is enforced by school-scoped authorization checks.
     });
     await writeAudit(req.schoolId, {
       action: 'teacher_revoked', targetUid: teacherId,
@@ -349,7 +347,7 @@ app.patch('/schools/:schoolId/payroll-periods/:periodId/payments/:teacherId', au
 app.post('/schools/:schoolId/promotion-batches', authenticate, requireSchoolId, requireSchoolManager,
   asyncRoute(async(req,res)=>{
     const {batchId,fromYear,toYear,promotions}=req.body||{};
-    if(typeof batchId!=='string'||!/^[A-Za-z0-9_-]{1,60}$/.test(batchId)||!fromYear||!toYear||fromYear===toYear||!Array.isArray(promotions)||!promotions.length||promotions.length>500)
+    if(typeof batchId!=='string'||!/^[A-Za-z0-9_-]{1,60}$/.test(batchId)||!fromYear||!toYear||fromYear===toYear||!Array.isArray(promotions)||!promotions.length||promotions.length>450)
       return res.status(400).json({error:'Invalid promotion batch'});
     const batchRef=db.doc('schools/'+req.schoolId+'/promotionBatches/'+batchId);
     const existing=await batchRef.get();
@@ -362,7 +360,6 @@ app.post('/schools/:schoolId/promotion-batches', authenticate, requireSchoolId, 
       unique.add(p.studentId);
       docs.push({ref:db.doc('schools/'+req.schoolId+'/students/'+p.studentId),studentId:p.studentId,fromClassId:p.fromClassId,toClassId:p.toClassId});
     }
-    const chunks=[]; for(let i=0;i<docs.length;i+=400) chunks.push(docs.slice(i,i+400));
     await db.runTransaction(async tx=>{
       const current=await Promise.all(docs.map(x=>tx.get(x.ref)));
       current.forEach((snap,i)=>{
