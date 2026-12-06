@@ -71,20 +71,25 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   }));
   app.post('/schools/:schoolId/promotion-batches',authenticate,manager,asyncRoute(async(req,res)=>{
     const {batchId,fromYear,toYear,promotions}=req.body||{};
-    if(!validId(batchId)||!Array.isArray(promotions)||!promotions.length||promotions.length>400)return res.status(400).json({error:'Invalid promotion batch'});
+    if(!validId(batchId)||!fromYear||!toYear||!Array.isArray(promotions)||!promotions.length||promotions.length>5000)return res.status(400).json({error:'Invalid promotion batch'});
+    const seen=new Set();for(const p of promotions){if(!validId(p.studentId)||!validId(p.toClassId)||seen.has(p.studentId))return res.status(400).json({error:'Invalid or duplicate student promotion'});seen.add(p.studentId);}
     const batchRef=db.doc(schoolPath(req.params.schoolId,'promotionBatches',batchId));
-    await batchRef.create({fromYear,toYear,status:'approved',createdBy:req.auth.uid,createdAt:ts(),count:promotions.length});
-    let committed=0;
-    for(let i=0;i<promotions.length;i+=400){
-      const chunk=promotions.slice(i,i+400), wb=db.batch();
-      for(const p of chunk){if(!validId(p.studentId)||!validId(p.toClassId))throw new Error('Invalid student or destination class');const ref=db.doc(schoolPath(req.params.schoolId,'students',p.studentId));wb.update(ref,{classId:p.toClassId,academicYear:toYear,updatedAt:ts()});const hist=db.collection(schoolPath(req.params.schoolId,'promotionHistory')).doc(batchId+'_'+p.studentId);wb.create(hist,{batchId,studentId:p.studentId,fromClassId:p.fromClassId||null,toClassId:p.toClassId,fromYear,toYear,performedBy:req.auth.uid,createdAt:ts()});}
-      await wb.commit();committed+=chunk.length;
+    let state=await batchRef.get();
+    if(state.exists){const d=state.data();if(d.fromYear!==fromYear||d.toYear!==toYear||d.count!==promotions.length)return res.status(409).json({error:'Batch ID already exists with different details'});if(d.status==='completed')return res.json({batchId,status:'completed',processed:d.processed||d.count});}
+    else{await batchRef.create({fromYear,toYear,status:'processing',createdBy:req.auth.uid,createdAt:ts(),count:promotions.length,processed:0});state=await batchRef.get();}
+    let committed=Number((state.data()||{}).processed)||0;
+    for(let i=committed;i<promotions.length;i+=200){
+      const chunk=promotions.slice(i,i+200),refs=chunk.map(p=>db.doc(schoolPath(req.params.schoolId,'students',p.studentId)));
+      const snaps=await db.getAll(...refs);
+      for(let j=0;j<chunk.length;j++){if(!snaps[j].exists)throw Object.assign(new Error('Student not found: '+chunk[j].studentId),{status:404});const current=snaps[j].data().classId;if(current!==chunk[j].toClassId&&chunk[j].fromClassId&&current!==chunk[j].fromClassId)throw Object.assign(new Error('Student class changed since preview: '+chunk[j].studentId),{status:409});}
+      const wb=db.batch();
+      for(let j=0;j<chunk.length;j++){const p=chunk[j];wb.update(refs[j],{classId:p.toClassId,academicYear:toYear,updatedAt:ts()});const hist=db.collection(schoolPath(req.params.schoolId,'promotionHistory')).doc(batchId+'_'+p.studentId);wb.set(hist,{batchId,studentId:p.studentId,fromClassId:p.fromClassId||null,toClassId:p.toClassId,fromYear,toYear,performedBy:req.auth.uid,createdAt:ts()},{merge:true});}
+      await wb.commit();committed+=chunk.length;await batchRef.update({processed:committed,status:'processing',updatedAt:ts()});
     }
     await batchRef.update({status:'completed',completedAt:ts(),processed:committed});
     await writeAudit(req.params.schoolId,{action:'promotion_batch_completed',batchId,performedBy:req.auth.uid,count:committed});
     res.status(201).json({batchId,status:'completed',processed:committed});
   }));
-
   // Teacher revocation is school-membership revocation, not global Auth deletion.
   app.post('/schools/:schoolId/teachers/:teacherId/revoke',authenticate,manager,asyncRoute(async(req,res)=>{
     const {reason}=req.body||{};if(typeof reason!=='string'||reason.trim().length<3)return res.status(400).json({error:'A revocation reason is required'});
