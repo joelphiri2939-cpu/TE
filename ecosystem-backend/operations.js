@@ -1,4 +1,5 @@
 'use strict';
+// Ecosystem operations routes: all privileged writes are server-authorized.
 
 const crypto = require('node:crypto');
 
