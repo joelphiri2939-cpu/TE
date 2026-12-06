@@ -184,11 +184,21 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     const {schoolId,studentId,pin,studentName}=req.body||{};
     if(!validId(schoolId)||!validId(studentId)||typeof pin!=='string'||!/^\d{6}$/.test(pin)||typeof studentName!=='string'||!studentName.trim())return res.status(400).json({error:'Invalid credentials'});
     const attemptId=crypto.createHash('sha256').update(schoolId+'_'+studentId).digest('hex');const attemptRef=db.doc('studentPortalAttempts/'+attemptId);
-    const attempt=await attemptRef.get();const state=attempt.exists?attempt.data():{};if(state.blockedUntil&&state.blockedUntil.toMillis()>Date.now())return res.status(429).json({error:'Too many attempts. Try again later.'});
+    let attemptAllowed=true;
+    await db.runTransaction(async tx=>{
+      const attempt=await tx.get(attemptRef);const state=attempt.exists?attempt.data():{};
+      const nowMs=Date.now();const blockedUntil=state.blockedUntil&&typeof state.blockedUntil.toMillis==='function'?state.blockedUntil.toMillis():0;
+      if(blockedUntil>nowMs){attemptAllowed=false;return;}
+      const failures=blockedUntil&&blockedUntil<=nowMs?0:(Number(state.failures)||0);
+      if(failures>=5){attemptAllowed=false;tx.set(attemptRef,{failures:5,blockedUntil:admin.firestore.Timestamp.fromMillis(nowMs+15*60*1000),updatedAt:ts()},{merge:true});return;}
+      const next=failures+1;
+      tx.set(attemptRef,{failures:next,blockedUntil:next>=5?admin.firestore.Timestamp.fromMillis(nowMs+15*60*1000):null,updatedAt:ts()},{merge:true});
+    });
+    if(!attemptAllowed)return res.status(429).json({error:'Too many attempts. Try again later.'});
     const studentRef=db.doc(schoolPath(schoolId,'students',studentId));const snap=await studentRef.get();const d=snap.data()||{};
     const salt=d.portalPinSalt,expected=d.portalPinHash;let ok=false;
     if(snap.exists&&validId(d.classId)&&String(d.name||'').trim().toLowerCase()===studentName.trim().toLowerCase()&&salt&&expected){const actual=crypto.scryptSync(pin,salt,64);const stored=Buffer.from(expected,'hex');ok=stored.length===actual.length&&crypto.timingSafeEqual(actual,stored);}
-    if(!ok){await db.runTransaction(async tx=>{const s=await tx.get(attemptRef);const n=(s.exists?s.data().failures||0:0)+1;tx.set(attemptRef,{failures:n,blockedUntil:n>=5?admin.firestore.Timestamp.fromMillis(Date.now()+15*60*1000):null,updatedAt:ts()},{merge:true});});return res.status(401).json({error:'Unable to verify student details'});}
+    if(!ok)return res.status(401).json({error:'Unable to verify student details'});
     await attemptRef.delete().catch(()=>{});
     const classId=d.classId;const token=await admin.auth().createCustomToken('student_'+schoolId+'_'+studentId,{role:'student',schoolId,studentId,classId});
     res.json({token,student:{studentId,name:d.name||'',classId}});
