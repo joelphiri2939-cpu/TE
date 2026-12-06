@@ -160,17 +160,16 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     await writeAudit(req.params.schoolId,{action:'student_portal_pin_set',targetUid:req.params.studentId,performedBy:req.auth.uid});
     res.json({updated:true});
   }));
-  const attempts=new Map();
-  app.post('/student-portal/verify',asyncRoute(async(req,res)=>{
-    const {schoolId,classId,studentId,pin}=req.body||{};const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0];
-    const key=ip+'_'+String(studentId||'');const state=attempts.get(key)||{count:0,until:0};
-    if(Date.now()<state.until)return res.status(429).json({error:'Too many attempts. Try again later.'});
-    if(!validId(schoolId)||!validId(classId)||!validId(studentId)||typeof pin!=='string'||!/^\d{6}$/.test(pin))return res.status(400).json({error:'Invalid credentials'});
+    app.post('/student-portal/verify',asyncRoute(async(req,res)=>{
+    const {schoolId,classId,studentId,pin,studentName}=req.body||{};const ip=String(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0];
+    if(!validId(schoolId)||!validId(classId)||!validId(studentId)||typeof pin!=='string'||!/^\d{6}$/.test(pin)||typeof studentName!=='string'||!studentName.trim())return res.status(400).json({error:'Invalid credentials'});
+    const attemptId=crypto.createHash('sha256').update(ip+'_'+studentId).digest('hex');const attemptRef=db.doc('studentPortalAttempts/'+attemptId);
+    const attempt=await attemptRef.get();const state=attempt.exists?attempt.data():{};if(state.blockedUntil&&state.blockedUntil.toMillis()>Date.now())return res.status(429).json({error:'Too many attempts. Try again later.'});
     const studentRef=db.doc(schoolPath(schoolId,'students',studentId));const snap=await studentRef.get();const d=snap.data()||{};
-    const salt=d.portalPinSalt,expected=d.portalPinHash;
-    let ok=false;if(snap.exists&&d.classId===classId&&salt&&expected){const actual=crypto.scryptSync(pin,salt,64);ok=crypto.timingSafeEqual(actual,Buffer.from(expected,'hex'));}
-    if(!ok){state.count++;if(state.count>=5){state.count=0;state.until=Date.now()+15*60*1000;}attempts.set(key,state);return res.status(401).json({error:'Unable to verify student details'});}
-    attempts.delete(key);
+    const salt=d.portalPinSalt,expected=d.portalPinHash;let ok=false;
+    if(snap.exists&&d.classId===classId&&String(d.name||'').trim().toLowerCase()===studentName.trim().toLowerCase()&&salt&&expected){const actual=crypto.scryptSync(pin,salt,64);const stored=Buffer.from(expected,'hex');ok=stored.length===actual.length&&crypto.timingSafeEqual(actual,stored);}
+    if(!ok){await db.runTransaction(async tx=>{const s=await tx.get(attemptRef);const n=(s.exists?s.data().failures||0:0)+1;tx.set(attemptRef,{failures:n,blockedUntil:n>=5?admin.firestore.Timestamp.fromMillis(Date.now()+15*60*1000):null,updatedAt:ts()},{merge:true});});return res.status(401).json({error:'Unable to verify student details'});}
+    await attemptRef.delete().catch(()=>{});
     const token=await admin.auth().createCustomToken('student_'+schoolId+'_'+studentId,{role:'student',schoolId,studentId,classId});
     res.json({token,student:{studentId,name:d.name||'',classId}});
   }));
