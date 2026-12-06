@@ -108,7 +108,7 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     await writeAudit(req.params.schoolId,{action:'assignment_published',assignmentId:req.params.assignmentId,performedBy:req.auth.uid});res.json({status:'published'});
   }));
   app.post('/schools/:schoolId/assignments/:assignmentId/submissions',authenticate,asyncRoute(async(req,res)=>{
-    const {studentId,answers}=req.body||{};if(!validId(studentId)||!answers||typeof answers!=='object')return res.status(400).json({error:'Invalid submission'});
+    const studentId=req.auth.studentId;const answers=(req.body||{}).answers;if(req.auth.role!=='student'||req.auth.schoolId!==req.params.schoolId||!validId(studentId)||!answers||typeof answers!=='object')return res.status(403).json({error:'Verified student session required'});
     const ref=db.doc(schoolPath(req.params.schoolId,'assignments',req.params.assignmentId));
     const assignment=await ref.get();if(!assignment.exists||assignment.data().status!=='published')return res.status(404).json({error:'Assignment unavailable'});
     const student=await db.doc(schoolPath(req.params.schoolId,'students',studentId)).get();if(!student.exists||student.data().classId!==assignment.data().classId)return res.status(403).json({error:'Student is not in the assigned class'});
@@ -119,8 +119,25 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   app.patch('/schools/:schoolId/assignments/:assignmentId/submissions/:studentId/mark',authenticate,staff,asyncRoute(async(req,res)=>{
     const {marksAwarded,questionMarks,feedback}=req.body||{};if(!Number.isFinite(marksAwarded)||marksAwarded<0||!Array.isArray(questionMarks)||typeof feedback!=='string')return res.status(400).json({error:'Invalid marking data'});
     const assignmentRef=db.doc(schoolPath(req.params.schoolId,'assignments',req.params.assignmentId)), subRef=assignmentRef.collection('submissions').doc(req.params.studentId);
+    const ownerSnap=await assignmentRef.get();if(!ownerSnap.exists)return res.status(404).json({error:'Assignment not found'});if(ownerSnap.data().teacherId!==req.auth.uid&&!['admin','headteacher'].includes(String(req.actor.role).toLowerCase()))return res.status(403).json({error:'You cannot mark this assignment'});
     await db.runTransaction(async tx=>{const [a,s]=await Promise.all([tx.get(assignmentRef),tx.get(subRef)]);if(!a.exists||!s.exists)throw Object.assign(new Error('Assignment or submission not found'),{status:404});if(s.data().status!=='submitted')throw Object.assign(new Error('Submission is not awaiting marking'),{status:409});if(marksAwarded>a.data().maxMarks)throw Object.assign(new Error('Marks exceed maximum'),{status:400});tx.update(subRef,{marksAwarded,questionMarks,feedback:feedback.slice(0,5000),status:'marked',markedBy:req.auth.uid,markedAt:ts()});});
     await writeAudit(req.params.schoolId,{action:'homework_marked',assignmentId:req.params.assignmentId,targetUid:req.params.studentId,performedBy:req.auth.uid,marksAwarded});res.json({status:'marked',marksAwarded});
+  }));
+
+  // Student-scoped reads use the verified custom-token claims, never a supplied student ID.
+  app.get('/student-portal/assignments',authenticate,asyncRoute(async(req,res)=>{
+    if(req.auth.role!=='student'||!req.auth.schoolId||!req.auth.studentId||!req.auth.classId)return res.status(403).json({error:'Verified student session required'});
+    const snap=await db.collection(schoolPath(req.auth.schoolId,'assignments')).where('classId','==',req.auth.classId).where('status','==','published').limit(100).get();
+    const items=snap.docs.map(d=>({id:d.id,...d.data()})).map(a=>({id:a.id,title:a.title,subject:a.subject,instructions:a.instructions,questions:a.questions,maxMarks:a.maxMarks,dueAt:a.dueAt,status:a.status}));
+    res.json({assignments:items});
+  }));
+  app.get('/student-portal/assignments/:assignmentId/submission',authenticate,asyncRoute(async(req,res)=>{
+    if(req.auth.role!=='student'||!req.auth.schoolId||!req.auth.studentId||!req.auth.classId)return res.status(403).json({error:'Verified student session required'});
+    const assignment=db.doc(schoolPath(req.auth.schoolId,'assignments',req.params.assignmentId));
+    const a=await assignment.get();if(!a.exists||a.data().classId!==req.auth.classId||a.data().status!=='published')return res.status(404).json({error:'Assignment unavailable'});
+    const s=await assignment.collection('submissions').doc(req.auth.studentId).get();
+    if(!s.exists)return res.json({submission:null});
+    const d=s.data();res.json({submission:{answers:d.answers,status:d.status,submittedAt:d.submittedAt,marksAwarded:d.marksAwarded,feedback:d.feedback,questionMarks:d.questionMarks,markedAt:d.markedAt}});
   }));
 
   // Student PIN enrollment/reset is manager-only. Hashes use scrypt with per-student salt.
