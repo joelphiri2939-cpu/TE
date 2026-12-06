@@ -53,6 +53,13 @@ async function loadSchoolActor(uid, schoolId) {
   if (user.schoolId !== schoolId || user.accountStatus !== 'active') {
     throw Object.assign(new Error('Active school membership required'), { status: 403 });
   }
+  if (String(user.role || '').toLowerCase() === 'teacher') {
+    const membership = await db.doc('schools/' + schoolId + '/teachers/' + uid).get();
+    const m = membership.data() || {};
+    if (!membership.exists || m.accountStatus === 'revoked' || m.status === 'inactive') {
+      throw Object.assign(new Error('Teacher school membership is inactive'), { status: 403 });
+    }
+  }
   return user;
 }
 
