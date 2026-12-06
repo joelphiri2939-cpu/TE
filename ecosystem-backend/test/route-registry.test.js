@@ -9,7 +9,7 @@ const server = fs.readFileSync(path.join(root, '..', 'server.js'), 'utf8');
 const operations = fs.readFileSync(path.join(root, '..', 'operations.js'), 'utf8');
 
 function routes(source) {
-  return [...source.matchAll(/app\\.(get|post|patch|put|delete)\\(\\s*['"`]([^'"`]+)['"`]/g)]
+  return [...source.matchAll(/app\.(get|post|patch|put|delete)\(\s*['"`]([^'"`]+)['"`]/g)]
     .map(m => m[1].toUpperCase() + ' ' + m[2]);
 }
 
@@ -34,11 +34,11 @@ test('trusted operations expose the expected core workflows', () => {
 });
 
 test('school-scoped middleware validates the school identifier before lookup', () => {
-  assert.match(operations, /const manager = async[\\s\\S]*?if \\(!validId\\(req\\.params\\.schoolId\\)\\)/);
-  assert.match(operations, /const staff = async[\\s\\S]*?if \\(!validId\\(req\\.params\\.schoolId\\)\\)/);
+  assert.match(operations, /const manager = async[\s\S]*?if \(!validId\(req\.params\.schoolId\)\)/);
+  assert.match(operations, /const staff = async[\s\S]*?if \(!validId\(req\.params\.schoolId\)\)/);
 });
 
 test('server normalizes teacher role casing before self-service checks', () => {
-  assert.doesNotMatch(server, /req\\.actor\\.role === ['"]teacher['"]/);
-  assert.match(server, /String\\(req\\.actor\\.role \\|\\| ''\\)\\.toLowerCase\\(\\) === ['"]teacher['"]/);
+  assert.doesNotMatch(server, /req\.actor\.role === ['"]teacher['"]/);
+  assert.match(server, /String\(req\.actor\.role \|\| ''\)\.toLowerCase\(\) === ['"]teacher['"]/);
 });
