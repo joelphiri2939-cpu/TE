@@ -57,3 +57,8 @@ test('finance writes enforce known categories and strict calendar-date shape', (
   assert.match(operations, /Date\.parse\(v \+ 'T00:00:00Z'\)/);
   assert.match(operations, /expenseCategories\.has\(b\.category\)/);
 });
+
+test('date validators reject impossible calendar dates rather than relying on Date.parse normalization', () => {
+  assert.match(server, /getUTCFullYear\(\) === year && date\.getUTCMonth\(\) === month - 1 && date\.getUTCDate\(\) === day/);
+  assert.match(operations, /getUTCFullYear\(\) === year && date\.getUTCMonth\(\) === month - 1 && date\.getUTCDate\(\) === day/);
+});
