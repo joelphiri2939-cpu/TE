@@ -140,6 +140,18 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     const d=s.data();res.json({submission:{answers:d.answers,status:d.status,submittedAt:d.submittedAt,marksAwarded:d.marksAwarded,feedback:d.feedback,questionMarks:d.questionMarks,markedAt:d.markedAt}});
   }));
 
+  // Faculty profile fields extend the existing school teacher record.
+  app.patch('/schools/:schoolId/teachers/:teacherId/profile',authenticate,manager,asyncRoute(async(req,res)=>{
+    const allowed=['name','phone','email','tsNumber','position','subjects','qualifications','specialisations','employmentDate','emergencyContact','profilePictureURL'];const patch={};
+    for(const key of allowed){if(req.body&&Object.prototype.hasOwnProperty.call(req.body,key)){const v=req.body[key];if(['subjects','qualifications','specialisations'].includes(key)){if(!Array.isArray(v)||v.length>30)return res.status(400).json({error:'Invalid '+key});patch[key]=v.map(x=>String(x).slice(0,120));}else if(typeof v==='string')patch[key]=v.trim().slice(0,500);else return res.status(400).json({error:'Invalid '+key});}}
+    if(!Object.keys(patch).length)return res.status(400).json({error:'No profile fields supplied'});patch.updatedAt=ts();patch.updatedBy=req.auth.uid;
+    await db.doc(schoolPath(req.params.schoolId,'teachers',req.params.teacherId)).update(patch);await writeAudit(req.params.schoolId,{action:'teacher_profile_updated',targetUid:req.params.teacherId,performedBy:req.auth.uid,fields:Object.keys(patch)});res.json({updated:true,fields:Object.keys(patch)});
+  }));
+  app.get('/schools/:schoolId/teachers',authenticate,manager,asyncRoute(async(req,res)=>{const s=await db.collection(schoolPath(req.params.schoolId,'teachers')).limit(500).get();res.json({teachers:s.docs.map(d=>({id:d.id,...d.data()}))});}));
+  app.get('/schools/:schoolId/staff-attendance',authenticate,manager,asyncRoute(async(req,res)=>{const s=await db.collection(schoolPath(req.params.schoolId,'staffAttendance')).orderBy('date','desc').limit(500).get();res.json({records:s.docs.map(d=>({id:d.id,...d.data()}))});}));
+  app.get('/schools/:schoolId/expenses',authenticate,manager,asyncRoute(async(req,res)=>{const s=await db.collection(schoolPath(req.params.schoolId,'expenses')).orderBy('date','desc').limit(500).get();res.json({expenses:s.docs.map(d=>({id:d.id,...d.data()}))});}));
+  app.get('/schools/:schoolId/payroll-periods/:periodId',authenticate,manager,asyncRoute(async(req,res)=>{const ref=db.doc(schoolPath(req.params.schoolId,'payrollPeriods',req.params.periodId));const p=await ref.get();if(!p.exists)return res.status(404).json({error:'Payroll period not found'});const s=await ref.collection('payments').limit(500).get();res.json({period:{id:p.id,...p.data()},payments:s.docs.map(d=>({id:d.id,...d.data()}))});}));
+
   // Student PIN enrollment/reset is manager-only. Hashes use scrypt with per-student salt.
   app.post('/schools/:schoolId/students/:studentId/portal-pin',authenticate,manager,asyncRoute(async(req,res)=>{
     const {pin}=req.body||{};if(typeof pin!=='string'||!/^\d{6}$/.test(pin))return res.status(400).json({error:'PIN must contain exactly 6 digits'});
