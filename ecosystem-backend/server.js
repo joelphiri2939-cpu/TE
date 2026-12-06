@@ -232,7 +232,6 @@ app.post('/schools/:schoolId/teachers/:teacherId/revoke', authenticate, requireS
     const { teacherId } = req.params;
     if (teacherId === req.auth.uid) return res.status(400).json({ error: 'You cannot revoke your own account' });
     const teacherRef = db.doc('schools/' + req.schoolId + '/teachers/' + teacherId);
-    const userRef = db.doc('users/' + teacherId);
     await db.runTransaction(async tx => {
       const teacherSnap = await tx.get(teacherRef);
       if (!teacherSnap.exists) throw Object.assign(new Error('Teacher membership not found'), { status: 404 });
@@ -352,28 +351,46 @@ app.post('/schools/:schoolId/promotion-batches', authenticate, requireSchoolId, 
     const batchRef=db.doc('schools/'+req.schoolId+'/promotionBatches/'+batchId);
     const existing=await batchRef.get();
     if(existing.exists) return res.status(409).json({error:'Promotion batch ID already exists'});
-    const unique=new Set();
-    const docs=[];
+    const seen=new Set(), prepared=[];
     for(const p of promotions){
-      if(!p||typeof p.studentId!=='string'||typeof p.fromClassId!=='string'||typeof p.toClassId!=='string'||unique.has(p.studentId))
+      if(!p||typeof p.studentId!=='string'||typeof p.fromClassId!=='string'||typeof p.toClassId!=='string'||seen.has(p.studentId))
         return res.status(400).json({error:'Each student must have one valid promotion'});
-      unique.add(p.studentId);
-      docs.push({ref:db.doc('schools/'+req.schoolId+'/students/'+p.studentId),studentId:p.studentId,fromClassId:p.fromClassId,toClassId:p.toClassId});
+      seen.add(p.studentId);
+      const snap=await db.doc('schools/'+req.schoolId+'/students/'+p.studentId).get();
+      if(!snap.exists||snap.data().classId!==p.fromClassId)
+        return res.status(409).json({error:'Student missing or current class changed: '+p.studentId});
+      prepared.push({studentId:p.studentId,fromClassId:p.fromClassId,toClassId:p.toClassId});
     }
+    await batchRef.create({batchId,fromYear,toYear,status:'draft',promotions:prepared,studentCount:prepared.length,createdBy:req.auth.uid,createdAt:now()});
+    await writeAudit(req.schoolId,{action:'promotion_batch_drafted',batchId,performedBy:req.auth.uid,studentCount:prepared.length});
+    return res.status(201).json({batchId,status:'draft',studentCount:prepared.length});
+  })
+);
+
+app.post('/schools/:schoolId/promotion-batches/:batchId/apply', authenticate, requireSchoolId, requireSchoolManager,
+  asyncRoute(async(req,res)=>{
+    const batchRef=db.doc('schools/'+req.schoolId+'/promotionBatches/'+req.params.batchId);
+    const batchSnap=await batchRef.get();
+    if(!batchSnap.exists) return res.status(404).json({error:'Promotion batch not found'});
+    const data=batchSnap.data();
+    if(data.status!=='draft'||!Array.isArray(data.promotions)||!data.promotions.length||data.promotions.length>450)
+      return res.status(409).json({error:'Only a valid draft promotion batch can be applied'});
+    const students=data.promotions.map(p=>({p,ref:db.doc('schools/'+req.schoolId+'/students/'+p.studentId)}));
     await db.runTransaction(async tx=>{
-      const current=await Promise.all(docs.map(x=>tx.get(x.ref)));
-      current.forEach((snap,i)=>{
-        if(!snap.exists||snap.data().classId!==docs[i].fromClassId)
-          throw Object.assign(new Error('Student missing or current class changed: '+docs[i].studentId),{status:409});
+      const [freshBatch,...studentSnaps]=await Promise.all([tx.get(batchRef),...students.map(x=>tx.get(x.ref))]);
+      if(!freshBatch.exists||freshBatch.data().status!=='draft') throw Object.assign(new Error('Promotion batch was already processed'),{status:409});
+      studentSnaps.forEach((snap,i)=>{
+        if(!snap.exists||snap.data().classId!==students[i].p.fromClassId)
+          throw Object.assign(new Error('Student class changed; regenerate the batch before applying'),{status:409});
       });
-      tx.create(batchRef,{batchId,fromYear,toYear,status:'applied',studentCount:docs.length,createdBy:req.auth.uid,createdAt:now()});
-      docs.forEach(x=>tx.update(x.ref,{classId:x.toClassId,previousClassId:x.fromClassId,previousAcademicYear:fromYear,academicYear:toYear,updatedAt:now()}));
+      tx.update(batchRef,{status:'applied',appliedBy:req.auth.uid,appliedAt:now()});
+      students.forEach(x=>tx.update(x.ref,{classId:x.p.toClassId,previousClassId:x.p.fromClassId,previousAcademicYear:data.fromYear,academicYear:data.toYear,updatedAt:now()}));
     });
     const hist=db.batch();
-    docs.forEach(x=>hist.create(db.collection('schools/'+req.schoolId+'/promotionHistory').doc(),{batchId,studentId:x.studentId,fromClassId:x.fromClassId,toClassId:x.toClassId,fromYear,toYear,performedBy:req.auth.uid,createdAt:now()}));
+    students.forEach(x=>hist.create(db.collection('schools/'+req.schoolId+'/promotionHistory').doc(),{batchId:data.batchId,studentId:x.p.studentId,fromClassId:x.p.fromClassId,toClassId:x.p.toClassId,fromYear:data.fromYear,toYear:data.toYear,performedBy:req.auth.uid,createdAt:now()}));
     await hist.commit();
-    await writeAudit(req.schoolId,{action:'promotion_batch_applied',batchId,performedBy:req.auth.uid,studentCount:docs.length});
-    return res.status(201).json({batchId,status:'applied',studentCount:docs.length});
+    await writeAudit(req.schoolId,{action:'promotion_batch_applied',batchId:data.batchId,performedBy:req.auth.uid,studentCount:students.length});
+    return res.json({batchId:data.batchId,status:'applied',studentCount:students.length});
   })
 );
 
