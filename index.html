@@ -7174,7 +7174,8 @@ window.showDashboard = function() {
     'class-management': '🏫 Class Management',
     'results':          '📊 Results Tracking',
     'fees':             '💰 Fees Tracking (ZMW)',
-    'messages':         '💬 Messages'
+    'messages':         '💬 Messages',
+    'homework':         '📝 Homework & Marking'
   };
   var openId = null;      // which page is open right now
   var closing = false;    // true while a history.back() we started is still in flight
@@ -19690,5 +19691,25 @@ function _escSP(s) {
 <script src="ui/vendor/htm.js"></script>
 <script src="ui/home.js"></script>
 <script src="ui/features.js"></script>
+<section id="homework" class="tm-homework-page" style="display:none;padding:22px;max-width:1000px;margin:0 auto">
+  <div class="tm-fp"><div class="tm-fp-head"><button type="button" onclick="showSection('dashboard')">← Back</button><div class="tm-fp-title">Homework & Marking</div></div></div>
+  <div style="background:var(--white,#fff);padding:18px;border-radius:14px;margin:16px 0;border:1px solid var(--wire,#ddd)">
+    <h3>Create homework</h3>
+    <form id="tm-homework-create" style="display:grid;gap:10px">
+      <input name="title" placeholder="Homework title" required>
+      <input name="classId" placeholder="Class ID" required>
+      <input name="subject" placeholder="Subject">
+      <textarea name="instructions" placeholder="Instructions"></textarea>
+      <textarea name="questions" placeholder='[{"type":"short_answer","prompt":"Question","marks":5},{"type":"math_working","prompt":"Show your working","marks":10}]' required></textarea>
+      <input name="maxMarks" type="number" min="0" placeholder="Maximum marks" required>
+      <input name="dueAt" type="datetime-local">
+      <button type="submit">Save homework draft</button>
+    </form>
+  </div>
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px"><h3>Your assignments</h3><button type="button" id="tm-homework-refresh">Refresh</button></div>
+  <div id="tm-homework-list"></div>
+  <p id="tm-homework-status" role="status"></p>
+</section>
+<script src="ui/homework.js"></script>
 </body> 
 </html>
