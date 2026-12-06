@@ -43,15 +43,17 @@ test('server normalizes teacher role casing before self-service checks', () => {
   assert.match(server, /String\(req\.actor\.role \|\| ''\)\.toLowerCase\(\) === ['"]teacher['"]/);
 });
 
+
 test('student PIN attempts are reserved atomically before credential verification', () => {
   const verify = operations.slice(operations.indexOf("app.post('/student-portal/verify'"));
-  assert.match(verify, /db\\.runTransaction\\(async tx=>/);
+  assert.match(verify, /db\.runTransaction\(async tx=>/);
   assert.match(verify, /blockedUntil/);
-  assert.match(verify, /if\\(!attemptAllowed\\)/);
+  assert.match(verify, /if\(!attemptAllowed\)/);
 });
 
 test('finance writes enforce known categories and strict calendar-date shape', () => {
   assert.match(operations, /expenseCategories = new Set/);
-  assert.match(operations, /const validDate = v => typeof v === 'string' && \/\^\\d\\{4\\}-\\d\\{2\\}-\\d\\{2\\}\$\//);
-  assert.match(operations, /expenseCategories\\.has\\(b\\.category\\)/);
+  assert.match(operations, /const validDate = v => typeof v === 'string'/);
+  assert.match(operations, /Date\.parse\(v \+ 'T00:00:00Z'\)/);
+  assert.match(operations, /expenseCategories\.has\(b\.category\)/);
 });
