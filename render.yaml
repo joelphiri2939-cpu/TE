@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: teachmate-ecosystem-backend
+    runtime: node
+    rootDir: ecosystem-backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: NODE_ENV
+        value: production
