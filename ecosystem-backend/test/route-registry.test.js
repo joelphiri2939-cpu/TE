@@ -54,7 +54,7 @@ test('student PIN attempts are reserved atomically before credential verificatio
 test('finance writes enforce known categories and strict calendar-date shape', () => {
   assert.match(operations, /expenseCategories = new Set/);
   assert.match(operations, /const validDate = v => typeof v === 'string'/);
-  assert.match(operations, /Date\.parse\(v \+ 'T00:00:00Z'\)/);
+  assert.match(operations, /getUTCFullYear\(\) === year/);
   assert.match(operations, /expenseCategories\.has\(b\.category\)/);
 });
 
