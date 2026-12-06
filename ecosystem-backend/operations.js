@@ -8,6 +8,7 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   const validId = v => typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
   const manager = async (req, res, next) => {
     try {
+      if (!validId(req.params.schoolId)) return res.status(400).json({error:'Invalid schoolId'});
       const u = await loadSchoolActor(req.auth.uid, req.params.schoolId);
       if (!['admin','headteacher'].includes(String(u.role || '').toLowerCase())) return res.status(403).json({error:'Manager permission required'});
       req.actor=u; next();
@@ -15,6 +16,7 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
   };
   const staff = async (req,res,next) => {
     try {
+      if (!validId(req.params.schoolId)) return res.status(400).json({error:'Invalid schoolId'});
       const u=await loadSchoolActor(req.auth.uid,req.params.schoolId);
       if (!['admin','headteacher','teacher'].includes(String(u.role||'').toLowerCase())) return res.status(403).json({error:'School staff required'});
       req.actor=u; next();
