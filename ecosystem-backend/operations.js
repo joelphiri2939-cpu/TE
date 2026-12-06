@@ -90,7 +90,7 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     const {reason}=req.body||{};if(typeof reason!=='string'||reason.trim().length<3)return res.status(400).json({error:'A revocation reason is required'});
     const teacherRef=db.doc(schoolPath(req.params.schoolId,'teachers',req.params.teacherId));
     const userRef=db.doc('users/'+req.params.teacherId);
-    await db.runTransaction(async tx=>{const t=await tx.get(teacherRef);if(!t.exists)throw Object.assign(new Error('Teacher not found'),{status:404});tx.update(teacherRef,{accountStatus:'revoked',status:'inactive',revokedAt:ts(),revokedBy:req.auth.uid,revocationReason:reason.trim().slice(0,1000)});});
+    await db.runTransaction(async tx=>{const t=await tx.get(teacherRef);if(!t.exists)throw Object.assign(new Error('Teacher not found'),{status:404});tx.update(teacherRef,{accountStatus:'revoked',status:'inactive',assignedClasses:[],classes:[],revokedAt:ts(),revokedBy:req.auth.uid,revocationReason:reason.trim().slice(0,1000)});});
     await writeAudit(req.params.schoolId,{action:'teacher_membership_revoked',targetUid:req.params.teacherId,performedBy:req.auth.uid,reason:reason.trim().slice(0,1000)});
     res.json({teacherId:req.params.teacherId,membershipStatus:'revoked',note:'Global Firebase Auth account was not disabled'});
   }));
