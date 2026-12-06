@@ -102,6 +102,17 @@ module.exports = function registerOperations({ app, admin, db, authenticate, loa
     await ref.create({classId:b.classId,subject:String(b.subject||'').slice(0,100),title:b.title.trim().slice(0,200),instructions:String(b.instructions||'').slice(0,5000),questions:b.questions,teacherId:req.auth.uid,maxMarks:Number(b.maxMarks)||0,dueAt:b.dueAt||null,status:'draft',version:1,createdAt:ts(),updatedAt:ts()});
     await writeAudit(req.params.schoolId,{action:'assignment_created',assignmentId:ref.id,performedBy:req.auth.uid,classId:b.classId});res.status(201).json({assignmentId:ref.id,status:'draft'});
   }));
+  app.get('/schools/:schoolId/assignments',authenticate,staff,asyncRoute(async(req,res)=>{
+    let q=db.collection(schoolPath(req.params.schoolId,'assignments'));
+    if(String(req.actor.role).toLowerCase()==='teacher')q=q.where('teacherId','==',req.auth.uid);
+    const s=await q.limit(200).get();res.json({assignments:s.docs.map(d=>({id:d.id,...d.data()}))});
+  }));
+  app.get('/schools/:schoolId/assignments/:assignmentId/submissions',authenticate,staff,asyncRoute(async(req,res)=>{
+    const ref=db.doc(schoolPath(req.params.schoolId,'assignments',req.params.assignmentId));const a=await ref.get();
+    if(!a.exists)return res.status(404).json({error:'Assignment not found'});
+    if(a.data().teacherId!==req.auth.uid&&!['admin','headteacher'].includes(String(req.actor.role).toLowerCase()))return res.status(403).json({error:'Not assignment owner'});
+    const s=await ref.collection('submissions').limit(500).get();res.json({submissions:s.docs.map(d=>({id:d.id,...d.data()}))});
+  }));
   app.patch('/schools/:schoolId/assignments/:assignmentId/publish',authenticate,staff,asyncRoute(async(req,res)=>{
     const ref=db.doc(schoolPath(req.params.schoolId,'assignments',req.params.assignmentId));
     await db.runTransaction(async tx=>{const s=await tx.get(ref);if(!s.exists)throw Object.assign(new Error('Assignment not found'),{status:404});if(s.data().teacherId!==req.auth.uid&&!['admin','headteacher'].includes(String(req.actor.role).toLowerCase()))throw Object.assign(new Error('Not assignment owner'),{status:403});if(s.data().status!=='draft')throw Object.assign(new Error('Only drafts can be published'),{status:409});tx.update(ref,{status:'published',publishedAt:ts(),updatedAt:ts()});});
