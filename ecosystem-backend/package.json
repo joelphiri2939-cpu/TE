@@ -6,7 +6,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check operations.js"
+    "check": "node --check server.js && node --check operations.js && node --check ../ui/homework.js"
   },
   "engines": {
     "node": ">=20"
