@@ -11,7 +11,7 @@
   'use strict';
 
   const MODULE_NAME = 'TeachMateHomework';
-  const MODULE_VERSION = '1.1.0';
+  const MODULE_VERSION = '1.2.0';
   const ERROR_PREFIX = '[TeachMate Homework]';
 
   if (!global || !global.document) {
@@ -143,6 +143,15 @@
       const h = React.createElement;
       const html = htm.bind(h);
       const useState = React.useState;
+      const authoringModule = global.TeachMateHomeworkAuthoring;
+      if (!authoringModule || typeof authoringModule.createComponent !== 'function') {
+        throw createModuleError('The assignment authoring component did not load.');
+      }
+      const Authoring = authoringModule.createComponent(React, htm.bind(h), {
+        context: getContext(),
+        schoolName: config.services.schoolName || '',
+        onSaved: function () { console.info(ERROR_PREFIX + ' Assignment draft saved locally.'); }
+      });
 
       function Icon(props) {
         const paths = {
@@ -185,7 +194,7 @@
 
         function openAuthoring() {
           setActiveTab('authoring');
-          setNotice('The assignment editor is the next Homework component being built. Your work will be saved as a local draft before publishing is enabled.');
+          setNotice('');
         }
 
         function selectTab(id) {
@@ -212,12 +221,7 @@
             </div>
           </header>
 
-          <section className="tmh-stats" aria-label="Homework summary">
-            <article className="tmh-stat"><div className="tmh-stat-top"><span>Assignments</span><span className="tmh-stat-icon"><${Icon} name="clipboard" size=${17}/></span></div><strong className="tmh-stat-value">—</strong><span className="tmh-stat-note">Awaiting assignment data</span></article>
-            <article className="tmh-stat"><div className="tmh-stat-top"><span>Published</span><span className="tmh-stat-icon"><${Icon} name="check" size=${17}/></span></div><strong className="tmh-stat-value">—</strong><span className="tmh-stat-note">Awaiting assignment data</span></article>
-            <article className="tmh-stat"><div className="tmh-stat-top"><span>Pending submissions</span><span className="tmh-stat-icon"><${Icon} name="clock" size=${17}/></span></div><strong className="tmh-stat-value">—</strong><span className="tmh-stat-note">Submission tracking not connected</span></article>
-            <article className="tmh-stat"><div className="tmh-stat-top"><span>To mark</span><span className="tmh-stat-icon"><${Icon} name="file" size=${17}/></span></div><strong className="tmh-stat-value">—</strong><span className="tmh-stat-note">Marking workspace not connected</span></article>
-          </section>
+
 
           <nav className="tmh-tabs" aria-label="Homework sections">
             ${tabs.map(function(tab) {
@@ -244,15 +248,6 @@
                 </section>
               </div>
               <aside className="tmh-side-column">
-                <section className="tmh-panel">
-                  <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Homework workspace</h2><p className="tmh-panel-description">Feature availability</p></div></div>
-                  <div className="tmh-activity-list">
-                    <div className="tmh-activity-item"><i className="tmh-activity-dot"></i><div><strong>Dashboard interface</strong><span>Available in this TeachMate session</span></div></div>
-                    <div className="tmh-activity-item"><i className="tmh-activity-dot"></i><div><strong>Assignment authoring</strong><span>Next component to implement</span></div></div>
-                    <div className="tmh-activity-item"><i className="tmh-activity-dot"></i><div><strong>Offline draft storage</strong><span>Not connected yet</span></div></div>
-                    <div className="tmh-activity-item"><i className="tmh-activity-dot"></i><div><strong>Publishing and submissions</strong><span>Requires data and authorization integration</span></div></div>
-                  </div>
-                </section>
                 <section className="tmh-panel">
                   <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">A good assignment starts here</h2><p className="tmh-panel-description">Build clear learning activities.</p></div></div>
                   <p className="tmh-panel-description">Keep instructions clear, align each question with a learning objective, allocate marks carefully and set a realistic due date.</p>
