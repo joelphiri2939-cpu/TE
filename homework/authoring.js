@@ -189,7 +189,8 @@
       );
     }
 
-    function AssignmentAuthoring() {
+    function AssignmentAuthoring(componentProps) {
+      componentProps = componentProps || {};
       const initial = normalizeDraft(config.initialDraft, context);
       const [draft, setDraft] = useState(initial);
       const [activeView, setActiveView] = useState('edit');
@@ -430,7 +431,7 @@
 
       return h('div', { className: 'tma-authoring' },
         h('div', { className: 'tma-topbar' },
-          h('button', { type: 'button', className: 'tma-back-btn', onClick: function () { if (typeof config.onBack === 'function') config.onBack(); } }, '← Homework'),
+          h('button', { type: 'button', className: 'tma-back-btn', onClick: function () { if (typeof componentProps.onBack === 'function') componentProps.onBack(); } }, '← Homework'),
           h('div', { className: 'tma-topbar-right' },
             savedAt ? h('span', { className: 'tma-saved-indicator' }, 'Saved ' + new Date(savedAt).toLocaleTimeString()) : null,
             h('button', { type: 'button', className: 'tma-btn tma-btn-secondary', disabled: busy, onClick: saveDraft }, busy ? 'Saving…' : 'Save draft'),
