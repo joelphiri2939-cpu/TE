@@ -72,12 +72,9 @@
 
   function listDrafts(schoolId, teacherId) {
     return transact('readonly', function (store) {
-      const request = store.getAll();
-      return request;
+      return store.index('owner').getAll([schoolId, teacherId]);
     }).then(function (items) {
-      return (items || []).filter(function (item) {
-        return item.schoolId === schoolId && item.teacherId === teacherId;
-      }).sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+      return (items || []).sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
     });
   }
 
