@@ -253,11 +253,7 @@
                   <p className="tmh-panel-description">Keep instructions clear, align each question with a learning objective, allocate marks carefully and set a realistic due date.</p>
                 </section>
               </aside>
-            </div>` : activeTab === 'authoring' ? html`
-              <section className="tmh-panel">
-                <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">${title}</h2><p className="tmh-panel-description">The assignment creation workspace will be implemented next.</p></div><button type="button" className="tmh-btn tmh-btn-secondary tmh-btn-sm" onClick=${function(){selectTab('overview');}}>Back to overview</button></div>
-                <EmptyState icon="spark" title="Assignment editor is next" description="The dashboard is now mounted with React. Next we will build the real authoring workflow: class and subject selection, instructions, question types, marks, due dates, preview and offline draft saving."/>
-              </section>` : html`
+            </div>`  : activeTab === 'authoring' ? html`<${Authoring} onBack=${function(){selectTab('overview');}}/>`: html`
               <section className="tmh-panel">
                 <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">${title}</h2><p className="tmh-panel-description">${activeTab === 'drafts' ? 'Assignments saved as drafts will be listed here.' : activeTab === 'submissions' ? 'Learner submissions and marking progress will be listed here.' : 'Search and manage your homework assignments.'}</p></div></div>
                 ${activeTab !== 'submissions' ? html`<div className="tmh-toolbar"><div className="tmh-search"><span className="tmh-search-icon"><${Icon} name="search" size=${16}/></span><input type="search" value=${search} onChange=${function(e){setSearch(e.target.value);}} placeholder="Search assignments..." aria-label="Search assignments"/></div></div>` : null}
