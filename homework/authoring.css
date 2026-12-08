@@ -102,3 +102,5 @@
 #homework-root .tma-saved-draft-actions{display:flex;gap:7px;flex-shrink:0}
 #homework-root .tmh-btn.tmh-btn-sm{width:auto;min-height:34px;padding:7px 10px;margin:0;border-radius:8px;font-size:11px}
 @media(max-width:620px){#homework-root .tma-saved-draft{align-items:flex-start;flex-direction:column}#homework-root .tma-saved-draft-actions{width:100%}#homework-root .tma-saved-draft-actions .tmh-btn{flex:1}}
+
+#homework-root .tma-field input::placeholder,#homework-root .tma-field textarea::placeholder{color:#9aa4b4}
