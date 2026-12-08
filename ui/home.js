@@ -23,6 +23,7 @@
     out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9',
     grid: 'M3 3h7v7H3z M14 3h7v7h-7z M14 14h7v7h-7z M3 14h7v7H3z',
     go: 'M5 12h14 M12 5l7 7-7 7',
+    task: 'M9 11l3 3L22 4 M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
     school: 'M3 21h18 M5 21V8l7-5 7 5v13 M9 21v-6h6v6',
     cap: 'M22 10L12 5 2 10l10 5 10-5z M6 12v5c0 1 2.7 3 6 3s6-2 6-3v-5',
     note: 'M12 20h9 M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
@@ -143,7 +144,8 @@
     { id: 'attendance', n: 'att', t: 'Attendance Register', d: 'Mark and review daily attendance', c: 'var(--tm-mint)', i: 'var(--tm-mint-i)' },
     { id: 'class-management', n: 'users', t: 'Class Management', d: 'Students and class rosters', c: 'var(--tm-violet)', i: 'var(--tm-violet-i)' },
     { id: 'results', n: 'chart', t: 'Results Tracking', d: 'Enter marks, make report cards', c: 'var(--tm-amber)', i: 'var(--tm-amber-i)' },
-    { id: 'fees', n: 'cash', t: 'Fees Tracking (ZMW)', d: 'See who has paid and who owes', c: 'var(--tm-pink)', i: 'var(--tm-pink-i)' }
+    { id: 'fees', n: 'cash', t: 'Fees Tracking (ZMW)', d: 'See who has paid and who owes', c: 'var(--tm-pink)', i: 'var(--tm-pink-i)' },
+    { id: 'homework', n: 'task', t: 'Homework Management', d: 'Create and manage learner assignments', c: 'var(--tm-violet)', i: 'var(--tm-violet-i)' }
   ];
 
   function Stat(p) {
@@ -441,6 +443,7 @@
         <div class="tmx-sheet" onClick=${function (e) { e.stopPropagation(); }}>
           <div class="grab"></div>
           <button onClick=${function () { setMore(false); openSection('class-management'); }}><${Icon} n="users" />Class Management</button>
+          <button onClick=${function () { setMore(false); openSection('homework'); }}><${Icon} n="task" />Homework Management</button>
           <button onClick=${function () { setMore(false); openNotes(); }}><${Icon} n="note" />Teaching Notes</button>
           ${eng.plannerOn && html`<button onClick=${function () { setMore(false); clickLegacy('openPlannerBtn'); }}><${Icon} n="book" />Lesson Planner</button>`}
           <button onClick=${function () { setMore(false); clickLegacy('tm-help-btn'); }}><${Icon} n="help" />How to use TeachMate</button>
