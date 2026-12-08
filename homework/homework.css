@@ -826,3 +826,49 @@
     transition-duration: .01ms !important;
   }
 }
+
+
+/* React dashboard navigation and footer */
+#homework-root .tmh-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 0 17px;
+  padding: 5px;
+  overflow-x: auto;
+  border: 1px solid var(--tmh-line);
+  border-radius: 12px;
+  background: #f8f9fc;
+  scrollbar-width: thin;
+}
+#homework-root .tmh-tab {
+  min-height: 35px !important;
+  padding: 8px 13px !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: var(--tmh-muted) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  white-space: nowrap;
+}
+#homework-root .tmh-tab:hover {
+  background: #fff !important;
+  color: var(--tmh-ink) !important;
+}
+#homework-root .tmh-tab.is-active {
+  background: #fff !important;
+  color: var(--tmh-primary) !important;
+  box-shadow: 0 2px 8px rgba(25, 39, 70, .08) !important;
+}
+#homework-root .tmh-footer {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 22px;
+  padding: 14px 0 4px;
+  color: #9aa4b4;
+  font-size: 10px;
+}
+#homework-root .tmh-footer span { color: #c1c8d3; }
+#homework-root .tmh-notice { margin-bottom: 15px; }
+#homework-root .tmh-activity-dot { display: block; }
