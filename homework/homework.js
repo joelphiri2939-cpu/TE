@@ -244,7 +244,7 @@
                 </section>
                 <section className="tmh-panel">
                   <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Recent assignments</h2><p className="tmh-panel-description">Your latest homework activity will appear here.</p></div><button type="button" className="tmh-panel-link" onClick=${function(){selectTab('assignments');}}>View all <${Icon} name="arrow" size=${13}/></button></div>
-                  <EmptyState icon="clipboard" title="No assignment records loaded" description="The assignment data service has not been connected yet. Once it is, your real drafts and published assignments will appear here." action=${{label:'Start an assignment',onClick:openAuthoring}}/>
+                  <EmptyState icon="clipboard" title="No recent assignments" description="Create an assignment to start building your homework library." action=${{label:'Start an assignment',onClick:openAuthoring}}/>
                 </section>
               </div>
               <aside className="tmh-side-column">
@@ -257,7 +257,7 @@
               <section className="tmh-panel">
                 <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">${title}</h2><p className="tmh-panel-description">${activeTab === 'drafts' ? 'Assignments saved as drafts will be listed here.' : activeTab === 'submissions' ? 'Learner submissions and marking progress will be listed here.' : 'Search and manage your homework assignments.'}</p></div></div>
                 ${activeTab !== 'submissions' ? html`<div className="tmh-toolbar"><div className="tmh-search"><span className="tmh-search-icon"><${Icon} name="search" size=${16}/></span><input type="search" value=${search} onChange=${function(e){setSearch(e.target.value);}} placeholder="Search assignments..." aria-label="Search assignments"/></div></div>` : null}
-                <EmptyState icon=${activeTab === 'submissions' ? 'check' : 'clipboard'} title=${activeTab === 'submissions' ? 'No submissions available' : 'No assignments to display'} description=${activeTab === 'submissions' ? 'Submission records will appear after assignments are published and learners submit their work.' : (search ? 'No loaded assignment records match your search. Assignment retrieval is not connected yet.' : 'Assignment retrieval is not connected yet. When it is, this area will show your real records.')}/>
+                <EmptyState icon=${activeTab === 'submissions' ? 'check' : 'clipboard'} title=${activeTab === 'submissions' ? 'No submissions available' : 'No assignments to display'} description=${activeTab === 'submissions' ? 'Learner responses will appear here when work is submitted.' : (search ? 'No assignments match your search.' : 'Your assignments will appear here.')}/>
               </section>`}
           <footer className="tmh-footer">TeachMate Homework <span>·</span> Feature workspace</footer>
         </div>`;
