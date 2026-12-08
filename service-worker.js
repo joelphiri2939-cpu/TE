@@ -3,7 +3,7 @@
 // so live data is never served stale. Bump CACHE_VERSION on every deploy so
 // old caches get cleaned up and users get the new build.
 
-const CACHE_VERSION = 'teachmate-v5';
+const CACHE_VERSION = 'teachmate-v6';
 const CACHE_NAME = `${CACHE_VERSION}-shell`;
 
 // Add every file that makes up the app shell. Keep this list in sync with
@@ -20,6 +20,10 @@ const APP_SHELL = [
   './ui/vendor/react.production.min.js',
   './ui/vendor/react-dom.production.min.js',
   './ui/vendor/htm.js',
+  './homework/homework.js',
+  './homework/homework.css',
+  './homework/authoring.js',
+  './homework/authoring.css',
   // Rename your main HTML file to index.html on deploy, or update this
   // path to match your actual entry file name.
   // './TeachMate3_0-PREMIUM-5.html',
