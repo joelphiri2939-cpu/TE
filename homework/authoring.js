@@ -193,7 +193,8 @@
 
     function AssignmentAuthoring(componentProps) {
       componentProps = componentProps || {};
-      const initial = normalizeDraft(config.initialDraft, context);
+      const suppliedDraft = componentProps.initialDraft || config.initialDraft || null;
+      const initial = normalizeDraft(suppliedDraft, context);
       const [draft, setDraft] = useState(initial);
       const [activeView, setActiveView] = useState('edit');
       const [activeQuestion, setActiveQuestion] = useState(initial.questions[0] ? initial.questions[0].id : '');
@@ -207,16 +208,21 @@
 
       useEffect(function () {
         let alive = true;
-        if (config.initialDraft && config.initialDraft.id) {
-          getDraft(config.initialDraft.id).then(function (stored) {
+        const requested = componentProps.initialDraft || config.initialDraft || null;
+        if (requested && requested.id) {
+          getDraft(requested.id).then(function (stored) {
             if (alive && stored && stored.schoolId === schoolId && stored.teacherId === teacherId) {
               setDraft(normalizeDraft(stored, context));
               setActiveQuestion(stored.questions && stored.questions[0] ? stored.questions[0].id : '');
+            } else if (alive) {
+              setDraft(normalizeDraft(requested, context));
             }
-          }).catch(function () {});
+          }).catch(function () { if (alive) setDraft(normalizeDraft(requested, context)); });
+        } else {
+          setDraft(normalizeDraft(null, context));
         }
         return function () { alive = false; };
-      }, []);
+      }, [suppliedDraft && suppliedDraft.id]);
 
       function update(patch) {
         setDraft(function (current) { return Object.assign({}, current, patch, { updatedAt: new Date().toISOString() }); });
@@ -280,7 +286,8 @@
           setDraft(prepared);
           setSavedAt(prepared.updatedAt);
           setMessage('Draft saved on this device.');
-          if (typeof config.onSaved === 'function') config.onSaved(prepared);
+          const savedCallback = typeof componentProps.onSaved === 'function' ? componentProps.onSaved : config.onSaved;
+          if (typeof savedCallback === 'function') savedCallback(prepared);
         }).catch(function (error) {
           setMessage(error && error.message ? error.message : 'We could not save this draft. Please try again.');
         }).finally(function () { setBusy(false); });
