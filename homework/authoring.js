@@ -144,8 +144,9 @@
     if (!draft.className.trim()) errors.push({ field: 'className', message: 'Choose or enter a class.' });
     if (!draft.subject.trim()) errors.push({ field: 'subject', message: 'Choose or enter a subject.' });
     if (!draft.instructions.trim()) errors.push({ field: 'instructions', message: 'Write instructions for learners.' });
-    if (!draft.dueAt) errors.push({ field: 'dueAt', message: 'Set a due date and time.' });
-    else if (new Date(draft.dueAt).getTime() <= Date.now()) errors.push({ field: 'dueAt', message: 'The due date must be in the future.' });
+    const dueTime = draft.dueAt ? new Date(draft.dueAt).getTime() : NaN;
+    if (!draft.dueAt || !Number.isFinite(dueTime)) errors.push({ field: 'dueAt', message: 'Set a valid due date and time.' });
+    else if (dueTime <= Date.now()) errors.push({ field: 'dueAt', message: 'The due date must be in the future.' });
     if (!draft.questions.length) errors.push({ field: 'questions', message: 'Add at least one question.' });
     draft.questions.forEach(function (q, index) {
       const prefix = 'Question ' + (index + 1) + ': ';
@@ -218,8 +219,6 @@
               setDraft(normalizeDraft(requested, context));
             }
           }).catch(function () { if (alive) setDraft(normalizeDraft(requested, context)); });
-        } else {
-          setDraft(normalizeDraft(null, context));
         }
         return function () { alive = false; };
       }, [suppliedDraft && suppliedDraft.id]);
@@ -425,6 +424,8 @@
             h('h1', null, draft.title),
             h('div', { className: 'tma-preview-meta' }, [draft.className, draft.subject, draft.topic].filter(Boolean).join(' · ')),
             h('div', { className: 'tma-preview-meta' }, 'Due: ' + new Date(draft.dueAt).toLocaleString()),
+            h('div', { className: 'tma-preview-meta' }, 'Estimated time: ' + draft.estimatedMinutes + ' minutes' + (draft.allowLate ? ' · Late submissions accepted' : '')),
+            draft.learningObjectives ? h('p', { className: 'tma-preview-meta' }, 'Learning objectives: ' + draft.learningObjectives) : null,
             h('p', { className: 'tma-preview-instructions' }, draft.instructions),
             draft.attachments.length ? h('section', { className: 'tma-preview-attachments' }, h('h3', null, 'Learning materials'), draft.attachments.map(function (file) { return h('div', { key: file.id }, '📎 ' + file.name); })) : null,
             h('div', { className: 'tma-preview-total' }, 'Total: ' + totalMarks + ' marks'),
@@ -488,7 +489,7 @@
               h('div', { className: 'tma-question-list' }, draft.questions.map(renderQuestionEditor)),
               h('div', { className: 'tma-add-question' },
                 h('label', { htmlFor: 'tma-question-type' }, 'Add a question'),
-                h('select', { id: 'tma-question-type', defaultValue: 'multiple_choice', onChange: function (e) { addQuestion(e.target.value); e.target.value = 'multiple_choice'; } },
+                h('select', { id: 'tma-question-type', value: 'multiple_choice', onChange: function (e) { addQuestion(e.target.value); e.target.value = 'multiple_choice'; } },
                   h('option', { value: 'multiple_choice' }, 'Multiple choice'),
                   h('option', { value: 'short_answer' }, 'Short answer'),
                   h('option', { value: 'long_answer' }, 'Extended response'),
