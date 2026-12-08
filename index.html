@@ -2000,6 +2000,7 @@ html.tm-lite .tm-fp { animation: none !important; }
   <link rel="stylesheet" href="ui/features.css">
   <link rel="stylesheet" href="ui/modals.css">
   <link rel="stylesheet" href="ui/screens.css">
+  <script src="homework/homework.js" defer></script>
 </head>
 <body>
   
@@ -2140,6 +2141,10 @@ html.tm-lite .tm-fp { animation: none !important; }
 
   <div id="tm-react-root" aria-live="polite"></div>
 
+  <section id="homework" class="card" style="display:none;" aria-label="Homework Management">
+    <div id="homework-root"></div>
+  </section>
+
   <div class="app-container">
     <div id="dashboard" class="card">
       <div class="tm-dash-badge">⭐ PREMIUM ⭐</div>
@@ -2163,6 +2168,7 @@ html.tm-lite .tm-fp { animation: none !important; }
 </button>
       
         <button class="nav-button" data-tm-sec="messages" aria-expanded="false" onclick="showSection('messages')">💬 Messages</button>
+        <button class="nav-button" data-tm-sec="homework" aria-expanded="false" onclick="showSection('homework')">📝 Homework Management</button>
       </div>
       <div class="tm-nav-divider"></div>
       <button id="logout-btn" class="nav-button">🚪 Logout</button>
@@ -7139,6 +7145,26 @@ document.getElementById('tm-help-modal')?.addEventListener('click', (e) => {
 // ── showDashboard (unchanged) ─────────────────────────────────────────────
 window.showDashboard = function() {
   try {
+    if (window.TeachMateHomework && !window.__tmHomeworkController) {
+      window.__tmHomeworkController = window.TeachMateHomework.init({
+        root: '#homework-root',
+        getContext: function () {
+          if (!window.auth || !window.auth.currentUser || !window.__tmHomeworkContext) {
+            throw new Error('A signed-in teacher profile is not available.');
+          }
+          return Object.assign({}, window.__tmHomeworkContext, {
+            teacherId: window.auth.currentUser.uid
+          });
+        },
+        services: {
+          auth: window.auth,
+          firestore: window.fdb
+        },
+        onError: function (error, operation) {
+          console.error('[TeachMate Homework integration]', operation, error);
+        }
+      });
+    }
     document.getElementById('auth-section').style.display = 'none';
     document.getElementById('dashboard').style.display = 'block';
     document.getElementById('welcome').textContent =
@@ -7174,7 +7200,8 @@ window.showDashboard = function() {
     'class-management': '🏫 Class Management',
     'results':          '📊 Results Tracking',
     'fees':             '💰 Fees Tracking (ZMW)',
-    'messages':         '💬 Messages'
+    'messages':         '💬 Messages',
+    'homework':         '📝 Homework Management'
   };
   var openId = null;      // which page is open right now
   var closing = false;    // true while a history.back() we started is still in flight
@@ -12480,6 +12507,7 @@ async function _routeUser(user) {
 
     const localProfile = await getIndexedDB('userProfile', user.uid).catch(() => null);
     if (localProfile?.schoolId) {
+      window.__tmHomeworkContext = { teacherId: user.uid, schoolId: localProfile.schoolId, role: localProfile.role || "teacher" };
       if (localProfile.role === 'headteacher' || localProfile.role === 'admin') {
         if (authMsg) authMsg.textContent = '⚠️ Headteachers and admins must use the Headteacher Dashboard.';
         _stopSubscription();
@@ -12560,6 +12588,7 @@ async function _routeUser(user) {
       accountStatus: accountStatus || 'active', role: userData.role
     });
 
+    window.__tmHomeworkContext = { teacherId: user.uid, schoolId: schoolId, role: userData.role || "teacher" };
     currentTeacher = user.email; 
     _hideTransitionOverlay();
 
@@ -12589,6 +12618,11 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     _observerBusy  = false;
     currentTeacher = null;
+    window.__tmHomeworkContext = null;
+    if (window.TeachMateHomework && window.__tmHomeworkController) {
+      window.__tmHomeworkController.destroy();
+      window.__tmHomeworkController = null;
+    }
 
     if (typeof approvalUnsubscribe === 'function') {
       approvalUnsubscribe(); approvalUnsubscribe = null;
