@@ -1,0 +1,828 @@
+/*
+ * TeachMate Homework — React UI system
+ * File: homework/homework.css
+ *
+ * Scoped to .tmh-* so Homework styles cannot leak into TeachMate or other
+ * feature modules. React components rendered by homework.js use these classes.
+ */
+
+#homework-root {
+  --tmh-ink: #17243a;
+  --tmh-muted: #718096;
+  --tmh-soft: #f5f7fb;
+  --tmh-surface: #ffffff;
+  --tmh-line: #e7ebf2;
+  --tmh-primary: #4357d8;
+  --tmh-primary-dark: #3345bd;
+  --tmh-primary-soft: #eef0ff;
+  --tmh-teal: #0f9f91;
+  --tmh-teal-soft: #e8f7f5;
+  --tmh-amber: #d98a22;
+  --tmh-amber-soft: #fff5e6;
+  --tmh-rose: #d95f72;
+  --tmh-rose-soft: #fff0f2;
+  --tmh-green: #21865b;
+  --tmh-green-soft: #eaf7f0;
+  --tmh-radius-sm: 10px;
+  --tmh-radius: 16px;
+  --tmh-radius-lg: 22px;
+  --tmh-shadow: 0 8px 28px rgba(26, 42, 74, .06);
+  --tmh-shadow-raised: 0 16px 42px rgba(26, 42, 74, .11);
+  color: var(--tmh-ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  width: 100%;
+  min-width: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+#homework-root *,
+#homework-root *::before,
+#homework-root *::after {
+  box-sizing: border-box;
+}
+
+#homework-root button,
+#homework-root input,
+#homework-root select,
+#homework-root textarea {
+  font: inherit;
+}
+
+#homework-root button {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  transform: none;
+  box-shadow: none;
+  cursor: pointer;
+}
+
+#homework-root button:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+#homework-root button:focus-visible,
+#homework-root input:focus-visible,
+#homework-root select:focus-visible,
+#homework-root textarea:focus-visible,
+#homework-root a:focus-visible {
+  outline: 3px solid rgba(67, 87, 216, .25);
+  outline-offset: 2px;
+}
+
+#homework-root input,
+#homework-root select,
+#homework-root textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 13px;
+  border: 1px solid var(--tmh-line);
+  border-radius: var(--tmh-radius-sm);
+  background: #fff;
+  color: var(--tmh-ink);
+  box-shadow: none;
+}
+
+#homework-root input::placeholder,
+#homework-root textarea::placeholder {
+  color: #9aa5b5;
+  opacity: 1;
+}
+
+#homework-root input:focus,
+#homework-root select:focus,
+#homework-root textarea:focus {
+  border-color: var(--tmh-primary);
+  box-shadow: 0 0 0 3px rgba(67, 87, 216, .09);
+  outline: none;
+}
+
+#homework-root textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+/* Page frame and heading */
+.tmh-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: clamp(16px, 2.8vw, 30px);
+  color: var(--tmh-ink);
+}
+
+.tmh-page-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 24px;
+}
+
+.tmh-heading-copy {
+  min-width: 0;
+}
+
+.tmh-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 7px;
+  color: var(--tmh-primary);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .13em;
+  text-transform: uppercase;
+}
+
+.tmh-page-title {
+  margin: 0;
+  color: var(--tmh-ink);
+  font-size: clamp(24px, 3vw, 34px);
+  font-weight: 750;
+  letter-spacing: -.045em;
+  line-height: 1.15;
+}
+
+.tmh-page-subtitle {
+  max-width: 660px;
+  margin: 8px 0 0;
+  color: var(--tmh-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.tmh-header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+/* Buttons */
+.tmh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px !important;
+  padding: 10px 15px !important;
+  border: 1px solid transparent !important;
+  border-radius: 11px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  line-height: 1.2;
+  text-align: center;
+  transition: background .18s ease, border-color .18s ease, color .18s ease, transform .18s ease;
+  white-space: nowrap;
+}
+
+.tmh-btn-primary {
+  background: var(--tmh-primary) !important;
+  color: #fff !important;
+}
+.tmh-btn-primary:hover {
+  background: var(--tmh-primary-dark) !important;
+  transform: translateY(-1px) !important;
+}
+.tmh-btn-secondary {
+  background: #fff !important;
+  border-color: var(--tmh-line) !important;
+  color: var(--tmh-ink) !important;
+}
+.tmh-btn-secondary:hover {
+  background: var(--tmh-soft) !important;
+  border-color: #d4dbea !important;
+}
+.tmh-btn-quiet {
+  background: transparent !important;
+  color: var(--tmh-muted) !important;
+}
+.tmh-btn-quiet:hover {
+  background: var(--tmh-soft) !important;
+  color: var(--tmh-ink) !important;
+}
+.tmh-btn-danger {
+  background: var(--tmh-rose-soft) !important;
+  color: #b94358 !important;
+}
+.tmh-btn:disabled {
+  opacity: .48;
+  cursor: not-allowed !important;
+  transform: none !important;
+}
+.tmh-btn-sm {
+  min-height: 34px !important;
+  padding: 7px 10px !important;
+  border-radius: 9px !important;
+  font-size: 11px !important;
+}
+.tmh-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 38px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 !important;
+  border: 1px solid var(--tmh-line) !important;
+  border-radius: 11px !important;
+  background: #fff !important;
+  color: var(--tmh-muted) !important;
+}
+
+/* Overview metric cards */
+.tmh-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 13px;
+  margin-bottom: 23px;
+}
+
+.tmh-stat {
+  position: relative;
+  min-width: 0;
+  padding: 17px 18px;
+  overflow: hidden;
+  border: 1px solid var(--tmh-line);
+  border-radius: var(--tmh-radius);
+  background: var(--tmh-surface);
+  box-shadow: var(--tmh-shadow);
+}
+
+.tmh-stat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--tmh-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.tmh-stat-icon {
+  display: grid;
+  place-items: center;
+  width: 35px;
+  height: 35px;
+  flex: 0 0 auto;
+  border-radius: 11px;
+  background: var(--tmh-primary-soft);
+  color: var(--tmh-primary);
+}
+
+.tmh-stat-value {
+  display: block;
+  margin-top: 12px;
+  color: var(--tmh-ink);
+  font-size: clamp(23px, 2.4vw, 29px);
+  font-weight: 780;
+  letter-spacing: -.045em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.tmh-stat-note {
+  display: block;
+  margin-top: 8px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+}
+
+/* Main workspace */
+.tmh-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(250px, .85fr);
+  align-items: start;
+  gap: 17px;
+}
+
+.tmh-main-column,
+.tmh-side-column {
+  display: grid;
+  min-width: 0;
+  gap: 17px;
+}
+
+.tmh-panel {
+  min-width: 0;
+  padding: 19px;
+  border: 1px solid var(--tmh-line);
+  border-radius: var(--tmh-radius);
+  background: var(--tmh-surface);
+  box-shadow: var(--tmh-shadow);
+}
+
+.tmh-panel-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.tmh-panel-title {
+  margin: 0;
+  color: var(--tmh-ink);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -.015em;
+}
+
+.tmh-panel-description {
+  margin: 4px 0 0;
+  color: var(--tmh-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.tmh-panel-link {
+  flex: 0 0 auto;
+  padding: 4px 0 !important;
+  background: transparent !important;
+  color: var(--tmh-primary) !important;
+  font-size: 11px !important;
+  font-weight: 750 !important;
+}
+
+/* Workflow shortcuts — inspired by the connected teacher workflow */
+.tmh-workflow-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tmh-workflow-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 125px !important;
+  padding: 14px !important;
+  border: 1px solid var(--tmh-line) !important;
+  border-radius: 13px !important;
+  background: #fff !important;
+  color: var(--tmh-ink) !important;
+  text-align: left;
+  white-space: normal;
+  transition: border-color .18s ease, background .18s ease, transform .18s ease !important;
+}
+.tmh-workflow-card:hover {
+  border-color: #c9d0ff !important;
+  background: #fbfbff !important;
+  transform: translateY(-2px) !important;
+}
+.tmh-workflow-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 12px;
+  border-radius: 11px;
+  background: var(--tmh-primary-soft);
+  color: var(--tmh-primary);
+}
+.tmh-workflow-card strong {
+  color: var(--tmh-ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+.tmh-workflow-card span {
+  margin-top: 4px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+/* Assignment list, filters and rows */
+.tmh-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tmh-search {
+  position: relative;
+  flex: 1 1 210px;
+  max-width: 340px;
+}
+.tmh-search input {
+  min-height: 40px;
+  padding-left: 37px !important;
+  font-size: 11px;
+}
+.tmh-search-icon {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  color: #98a3b4;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.tmh-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tmh-filter {
+  min-height: 32px !important;
+  padding: 7px 11px !important;
+  border: 1px solid transparent !important;
+  border-radius: 9px !important;
+  background: transparent !important;
+  color: var(--tmh-muted) !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+}
+.tmh-filter.is-active {
+  border-color: #dfe3ff !important;
+  background: var(--tmh-primary-soft) !important;
+  color: var(--tmh-primary) !important;
+}
+
+.tmh-assignment-list {
+  display: grid;
+  gap: 9px;
+}
+.tmh-assignment {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid var(--tmh-line);
+  border-radius: 12px;
+  background: #fff;
+}
+.tmh-assignment-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  background: var(--tmh-teal-soft);
+  color: var(--tmh-teal);
+}
+.tmh-assignment-content {
+  flex: 1;
+  min-width: 0;
+}
+.tmh-assignment-title {
+  display: block;
+  overflow: hidden;
+  color: var(--tmh-ink);
+  font-size: 12px;
+  font-weight: 750;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tmh-assignment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 11px;
+  margin-top: 5px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+}
+.tmh-assignment-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Status labels */
+.tmh-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.tmh-status::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+.tmh-status-draft { background: #f1f3f6; color: #687386; }
+.tmh-status-published { background: var(--tmh-green-soft); color: var(--tmh-green); }
+.tmh-status-scheduled { background: var(--tmh-amber-soft); color: #a66a17; }
+.tmh-status-closed { background: var(--tmh-rose-soft); color: #b84e61; }
+.tmh-status-local { background: #fff5e6; color: #a66a17; }
+
+/* Submission progress */
+.tmh-progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 99px;
+  background: #edf0f5;
+}
+.tmh-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--tmh-primary), #7383ed);
+}
+.tmh-progress-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+}
+
+/* Side panel / due dates / activity */
+.tmh-activity-list {
+  display: grid;
+  gap: 14px;
+}
+.tmh-activity-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.tmh-activity-dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  flex: 0 0 auto;
+  border: 2px solid #dfe3ff;
+  border-radius: 50%;
+  background: var(--tmh-primary);
+}
+.tmh-activity-item strong {
+  display: block;
+  color: var(--tmh-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+.tmh-activity-item span {
+  display: block;
+  margin-top: 3px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.tmh-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 190px;
+  padding: 24px 18px;
+  border: 1px dashed #d9dfeb;
+  border-radius: 13px;
+  background: #fbfcfe;
+  text-align: center;
+}
+.tmh-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 12px;
+  border-radius: 15px;
+  background: var(--tmh-primary-soft);
+  color: var(--tmh-primary);
+}
+.tmh-empty strong {
+  color: var(--tmh-ink);
+  font-size: 12px;
+}
+.tmh-empty p {
+  max-width: 310px;
+  margin: 6px 0 13px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* Editor and question building blocks */
+.tmh-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 270px;
+  align-items: start;
+  gap: 17px;
+}
+.tmh-editor-main,
+.tmh-editor-sidebar {
+  display: grid;
+  min-width: 0;
+  gap: 14px;
+}
+.tmh-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.tmh-field label {
+  position: static !important;
+  color: #46536a !important;
+  font-size: 11px !important;
+  font-weight: 750 !important;
+  pointer-events: auto !important;
+}
+.tmh-field-hint {
+  color: var(--tmh-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.tmh-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.tmh-question-card {
+  padding: 15px;
+  border: 1px solid var(--tmh-line);
+  border-radius: 13px;
+  background: #fff;
+}
+.tmh-question-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.tmh-question-number {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--tmh-ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+.tmh-question-number span {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 8px;
+  background: var(--tmh-primary-soft);
+  color: var(--tmh-primary);
+}
+.tmh-option-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+.tmh-points {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--tmh-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+/* Notices, loading and sync state */
+.tmh-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #dfe5fb;
+  border-radius: 12px;
+  background: #f5f7ff;
+  color: #47568b;
+  font-size: 11px;
+  line-height: 1.55;
+}
+.tmh-notice-warning {
+  border-color: #f4dfbd;
+  background: #fff9ef;
+  color: #8b6124;
+}
+.tmh-notice-success {
+  border-color: #cfe9da;
+  background: #f0faf4;
+  color: #28724f;
+}
+.tmh-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 170px;
+  color: var(--tmh-muted);
+  font-size: 11px;
+}
+.tmh-spinner {
+  width: 17px;
+  height: 17px;
+  border: 2px solid #e3e7f0;
+  border-top-color: var(--tmh-primary);
+  border-radius: 50%;
+  animation: tmh-spin .7s linear infinite;
+}
+@keyframes tmh-spin { to { transform: rotate(360deg); } }
+
+/* Dialogs */
+.tmh-dialog-backdrop {
+  position: fixed;
+  z-index: 12000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(17, 27, 46, .48);
+  backdrop-filter: blur(5px);
+}
+.tmh-dialog {
+  width: min(100%, 560px);
+  max-height: min(88vh, 760px);
+  overflow: auto;
+  padding: 22px;
+  border: 1px solid rgba(255,255,255,.6);
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: var(--tmh-shadow-raised);
+}
+.tmh-dialog-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 17px;
+}
+.tmh-dialog-title {
+  margin: 0;
+  color: var(--tmh-ink);
+  font-size: 18px;
+  font-weight: 780;
+  letter-spacing: -.03em;
+}
+
+/* Responsive layouts */
+@media (max-width: 980px) {
+  .tmh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tmh-workspace { grid-template-columns: minmax(0, 1fr); }
+  .tmh-side-column { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tmh-editor { grid-template-columns: minmax(0, 1fr); }
+  .tmh-editor-sidebar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  #homework-root { font-size: 13px; }
+  .tmh-page { padding: 13px; }
+  .tmh-page-header { flex-direction: column; gap: 14px; margin-bottom: 17px; }
+  .tmh-header-actions { width: 100%; justify-content: flex-start; }
+  .tmh-header-actions .tmh-btn-primary { flex: 1; }
+  .tmh-stats { gap: 9px; margin-bottom: 15px; }
+  .tmh-stat { padding: 13px; border-radius: 13px; }
+  .tmh-stat-value { margin-top: 10px; font-size: 24px; }
+  .tmh-stat-icon { width: 31px; height: 31px; }
+  .tmh-panel { padding: 14px; border-radius: 14px; }
+  .tmh-workflow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tmh-workflow-card { min-height: 115px !important; padding: 12px !important; }
+  .tmh-side-column,
+  .tmh-editor-sidebar { grid-template-columns: minmax(0, 1fr); }
+  .tmh-assignment { align-items: flex-start; gap: 9px; padding: 10px; }
+  .tmh-assignment-icon { width: 35px; height: 35px; }
+  .tmh-assignment-actions { flex-direction: column; }
+  .tmh-assignment-title { white-space: normal; }
+  .tmh-toolbar { align-items: stretch; }
+  .tmh-search { max-width: none; flex-basis: 100%; }
+  .tmh-field-grid { grid-template-columns: minmax(0, 1fr); }
+  .tmh-dialog { padding: 17px; border-radius: 16px; }
+}
+
+@media (max-width: 380px) {
+  .tmh-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tmh-stat-top { align-items: flex-start; font-size: 10px; }
+  .tmh-workflow-grid { grid-template-columns: minmax(0, 1fr); }
+  .tmh-workflow-card { min-height: 0 !important; }
+  .tmh-btn { padding: 9px 11px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #homework-root *,
+  #homework-root *::before,
+  #homework-root *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
