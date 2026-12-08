@@ -143,6 +143,7 @@
       const h = React.createElement;
       const html = htm.bind(h);
       const useState = React.useState;
+      const useEffect = React.useEffect;
       const authoringModule = global.TeachMateHomeworkAuthoring;
       if (!authoringModule || typeof authoringModule.createComponent !== 'function') {
         throw createModuleError('The assignment authoring component did not load.');
@@ -184,6 +185,30 @@
         const search = searchState[0], setSearch = searchState[1];
         const noticeState = useState('');
         const notice = noticeState[0], setNotice = noticeState[1];
+        const draftsState = useState([]);
+        const drafts = draftsState[0], setDrafts = draftsState[1];
+        const loadingDraftsState = useState(false);
+        const loadingDrafts = loadingDraftsState[0], setLoadingDrafts = loadingDraftsState[1];
+        const draftErrorState = useState('');
+        const draftError = draftErrorState[0], setDraftError = draftErrorState[1];
+        const editingDraftState = useState(null);
+        const editingDraft = editingDraftState[0], setEditingDraft = editingDraftState[1];
+
+        useEffect(function () {
+          if (activeTab !== 'drafts') return;
+          let active = true;
+          setLoadingDrafts(true);
+          setDraftError('');
+          const current = getContext();
+          authoringModule.listDrafts(current.schoolId, current.teacherId).then(function (items) {
+            if (active) setDrafts(items);
+          }).catch(function (error) {
+            if (active) setDraftError(error && error.message ? error.message : 'Could not load saved drafts.');
+          }).finally(function () {
+            if (active) setLoadingDrafts(false);
+          });
+          return function () { active = false; };
+        }, [activeTab]);
 
         const tabs = [
           { id: 'overview', label: 'Overview' },
@@ -192,9 +217,33 @@
           { id: 'submissions', label: 'Submissions' }
         ];
 
-        function openAuthoring() {
+        function openAuthoring(draft) {
+          setEditingDraft(draft || null);
           setActiveTab('authoring');
           setNotice('');
+        }
+
+        function leaveAuthoring() {
+          const destination = editingDraft ? 'drafts' : 'overview';
+          setEditingDraft(null);
+          setActiveTab(destination);
+        }
+
+        function deleteSavedDraft(draft) {
+          if (!global.confirm('Delete this saved assignment draft? This cannot be undone.')) return;
+          const current = getContext();
+          authoringModule.removeDraft(draft.id, current.schoolId, current.teacherId).then(function () {
+            setDrafts(function (items) { return items.filter(function (item) { return item.id !== draft.id; }); });
+          }).catch(function (error) {
+            setDraftError(error && error.message ? error.message : 'Could not delete this draft.');
+          });
+        }
+
+        function handleDraftSaved(draft) {
+          setEditingDraft(draft);
+          setDrafts(function (items) {
+            return [draft].concat(items.filter(function (item) { return item.id !== draft.id; }));
+          });
         }
 
         function selectTab(id) {
@@ -214,20 +263,20 @@
               <h1 className="tmh-page-title">Homework Management</h1>
               <p className="tmh-page-subtitle">Create meaningful assignments, keep track of learner work and manage marking in one place.</p>
             </div>
-            <div className="tmh-header-actions">
-              <button type="button" className="tmh-btn tmh-btn-primary" onClick=${openAuthoring}>
+            ${activeTab !== 'authoring' ? html`<div className="tmh-header-actions">
+              <button type="button" className="tmh-btn tmh-btn-primary" onClick=${function(){openAuthoring(null);}}>
                 <${Icon} name="plus" size=${16}/> Create assignment
               </button>
-            </div>
+            </div>` : null}
           </header>
 
 
 
-          <nav className="tmh-tabs" aria-label="Homework sections">
+          ${activeTab !== 'authoring' ? html`<nav className="tmh-tabs" aria-label="Homework sections">
             ${tabs.map(function(tab) {
               return html`<button key=${tab.id} type="button" className=${'tmh-tab' + (activeTab === tab.id ? ' is-active' : '')} aria-current=${activeTab === tab.id ? 'page' : undefined} onClick=${function(){selectTab(tab.id);}}>${tab.label}</button>`;
             })}
-          </nav>
+          </nav>` : null}
 
           ${notice ? html`<div className="tmh-notice" role="status"><${Icon} name="spark" size=${17}/><span>${notice}</span></div>` : null}
 
@@ -253,7 +302,18 @@
                   <p className="tmh-panel-description">Keep instructions clear, align each question with a learning objective, allocate marks carefully and set a realistic due date.</p>
                 </section>
               </aside>
-            </div>`  : activeTab === 'authoring' ? html`<${Authoring} onBack=${function(){selectTab('overview');}}/>`: html`
+            </div>`  : activeTab === 'authoring' ? html`<${Authoring} initialDraft=${editingDraft} onBack=${leaveAuthoring} onSaved=${handleDraftSaved}/>` : activeTab === 'drafts' ? html`
+              <section className="tmh-panel">
+                <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Draft assignments</h2><p className="tmh-panel-description">Continue working on an assignment you have saved.</p></div></div>
+                ${draftError ? html`<div className="tmh-notice" role="alert">${draftError}</div>` : null}
+                ${loadingDrafts ? html`<div className="tmh-empty"><p>Loading your drafts…</p></div>` : drafts.length ? html`<div className="tma-saved-drafts">${drafts.map(function(draft){
+                  const marks = (draft.questions || []).reduce(function(sum,q){return sum + (Number(q.marks)||0);},0);
+                  return html`<article className="tma-saved-draft" key=${draft.id}>
+                    <div className="tma-saved-draft-copy"><strong>${draft.title || 'Untitled assignment'}</strong><span>${[draft.className,draft.subject].filter(Boolean).join(' · ') || 'Class and subject not set'}</span><small>${(draft.questions || []).length} question${(draft.questions || []).length===1?'':'s'} · ${marks} marks · Updated ${new Date(draft.updatedAt).toLocaleString()}</small></div>
+                    <div className="tma-saved-draft-actions"><button type="button" className="tmh-btn tmh-btn-primary tmh-btn-sm" onClick=${function(){openAuthoring(draft);}}>Continue editing</button><button type="button" className="tmh-btn tmh-btn-secondary tmh-btn-sm" onClick=${function(){deleteSavedDraft(draft);}}>Delete</button></div>
+                  </article>`;
+                })}</div>` : html`<${EmptyState} icon="file" title="No saved drafts" description="Your saved assignment drafts will appear here." action=${{label:'Create an assignment',onClick:function(){openAuthoring(null);}}}/>`}
+              </section>` : html`
               <section className="tmh-panel">
                 <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">${title}</h2><p className="tmh-panel-description">${activeTab === 'drafts' ? 'Assignments saved as drafts will be listed here.' : activeTab === 'submissions' ? 'Learner submissions and marking progress will be listed here.' : 'Search and manage your homework assignments.'}</p></div></div>
                 ${activeTab !== 'submissions' ? html`<div className="tmh-toolbar"><div className="tmh-search"><span className="tmh-search-icon"><${Icon} name="search" size=${16}/></span><input type="search" value=${search} onChange=${function(e){setSearch(e.target.value);}} placeholder="Search assignments..." aria-label="Search assignments"/></div></div>` : null}
