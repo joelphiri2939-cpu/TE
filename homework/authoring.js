@@ -161,7 +161,12 @@
       }
       if (q.type === 'fill_blank' && !cleanText(q.expectedAnswer, 500)) errors.push({ field: 'question-' + q.id, message: prefix + 'add an expected answer for teacher reference.' });
     });
+    draft.questions.forEach(function (q, index) {
+      if (q.type === 'multiple_choice' && !q.correctOptionId) errors.push({ field: 'question-' + q.id, message: 'Question ' + (index + 1) + ': select the expected answer.' });
+      if (q.type === 'true_false' && !['true', 'false'].includes(q.expectedAnswer)) errors.push({ field: 'question-' + q.id, message: 'Question ' + (index + 1) + ': choose True or False as the expected answer.' });
+    });
     const total = draft.questions.reduce(function (sum, q) { return sum + (Number(q.marks) || 0); }, 0);
+    if (!Number.isFinite(Number(draft.estimatedMinutes)) || Number(draft.estimatedMinutes) < 1 || Number(draft.estimatedMinutes) > 1440) errors.push({ field: 'estimatedMinutes', message: 'Estimated time must be between 1 and 1,440 minutes.' });
     if (total > 10000) errors.push({ field: 'questions', message: 'The assignment total cannot exceed 10,000 marks.' });
     return { valid: errors.length === 0, errors: errors, totalMarks: total };
   }
