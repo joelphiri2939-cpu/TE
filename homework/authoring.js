@@ -216,9 +216,15 @@
               setDraft(normalizeDraft(stored, context));
               setActiveQuestion(stored.questions && stored.questions[0] ? stored.questions[0].id : '');
             } else if (alive) {
-              setDraft(normalizeDraft(requested, context));
+              setDraft(normalizeDraft(null, context));
+              setMessage('That saved assignment is no longer available. A new assignment has been started.');
             }
-          }).catch(function () { if (alive) setDraft(normalizeDraft(requested, context)); });
+          }).catch(function () {
+            if (alive) {
+              setDraft(normalizeDraft(null, context));
+              setMessage('We could not open that saved assignment. Please try again.');
+            }
+          });
         }
         return function () { alive = false; };
       }, [suppliedDraft && suppliedDraft.id]);
