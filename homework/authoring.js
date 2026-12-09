@@ -535,11 +535,12 @@
         if (!IMAGE_TYPES.test(file.type)) return props.notify('Use a JPEG, PNG or WebP image.');
         props.addFile(file).then(function (meta) {
           if (!meta) return null;
+          beginFileOperation();
           return Diagram.loadImage(meta.blob).then(function (img) {
             patch({ diagram: Diagram.normalize({ imageId: meta.id, imageSize: meta.size, width: img.naturalWidth, height: img.naturalHeight }) });
             if (d) props.offerUndo('Image replaced', q.id, { diagram: d, parts: q.parts });
             props.openDiagram(q.id);
-          });
+          }).finally(endFileOperation);
         }).catch(function (error) { props.notify(error.message); });
       }
 
@@ -791,6 +792,9 @@
       const chain = useRef(Promise.resolve(true));
       const timer = useRef(null), conflictRef = useRef(false), alive = useRef(true);
       const mainRef = useRef(null);
+      const pendingFiles = useRef(0);
+      function beginFileOperation() { pendingFiles.current++; setAdding(true); }
+      function endFileOperation() { pendingFiles.current = Math.max(0, pendingFiles.current - 1); if (!pendingFiles.current) setAdding(false); }
 
       useEffect(function () {
         if (!existingId) return;
@@ -888,13 +892,13 @@
       function addFile(file) {
         if (file.size > MAX_FILE_BYTES) { notify(file.name + ' is larger than 15 MB.'); return Promise.resolve(null); }
         if (fileBytes(draftRef.current, blobs.current) + file.size > MAX_TOTAL_FILES) { notify('Files cannot exceed 30 MB in total.'); return Promise.resolve(null); }
-        setAdding(true);
+        beginFileOperation();
         return file.arrayBuffer().then(function (buffer) {
           const meta = { id: makeId(), name: file.name.slice(0, 180), type: file.type, size: file.size };
           blobs.current[meta.id] = new Blob([buffer], { type: file.type });
           return Object.assign({ blob: blobs.current[meta.id] }, meta);
         }).catch(function () { notify('Could not read ' + file.name + '.'); return null; })
-          .finally(function () { if (alive.current) setAdding(false); });
+          .finally(function () { if (alive.current) endFileOperation(); });
       }
       function addMaterials(files) {
         files.reduce(function (prev, file) {
@@ -963,7 +967,18 @@
       };
       const sectionIssues = function (id) { return validation.errors.filter(function (e) { return e.section === id; }).length; };
 
+      function saveUntilCurrent() {
+        return save().then(function (ok) {
+          if (!ok) return false;
+          return version.current === savedVersion.current ? true : saveUntilCurrent();
+        });
+      }
+
       function openPreview() {
+        if (adding) {
+          notify('Wait for the file to finish adding before previewing.');
+          return;
+        }
         if (!validation.valid) {
           setShowErrors(true);
           const first = validation.errors[0];
@@ -971,7 +986,7 @@
           notify('Finish these before previewing: ' + first.message);
           return;
         }
-        save().then(function (ok) {
+        saveUntilCurrent().then(function (ok) {
           if (ok) go('preview');
           else notify('Your assignment could not be saved. Check the saving message and try again before previewing.');
         });
