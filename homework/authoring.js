@@ -535,12 +535,12 @@
         if (!IMAGE_TYPES.test(file.type)) return props.notify('Use a JPEG, PNG or WebP image.');
         props.addFile(file).then(function (meta) {
           if (!meta) return null;
-          beginFileOperation();
+          props.beginFileOperation();
           return Diagram.loadImage(meta.blob).then(function (img) {
             patch({ diagram: Diagram.normalize({ imageId: meta.id, imageSize: meta.size, width: img.naturalWidth, height: img.naturalHeight }) });
             if (d) props.offerUndo('Image replaced', q.id, { diagram: d, parts: q.parts });
             props.openDiagram(q.id);
-          }).finally(endFileOperation);
+          }).finally(props.endFileOperation);
         }).catch(function (error) { props.notify(error.message); });
       }
 
@@ -1043,7 +1043,8 @@
               move: function (dir) { moveQuestion(question.id, dir); },
               duplicate: function () { duplicateQuestion(question); },
               remove: function () { deleteQuestion(question); },
-              addFile: addFile, notify: notify, offerUndo: offerUndo, openDiagram: setDiagramFor
+              addFile: addFile, notify: notify, offerUndo: offerUndo, openDiagram: setDiagramFor,
+              beginFileOperation: beginFileOperation, endFileOperation: endFileOperation
             }),
             button('+ Add question', function () { setPicker(true); }, 'dark', { className: 'tma-btn tma-btn-dark tma-add' })
           ) : h('div', { className: 'tma-empty' },
