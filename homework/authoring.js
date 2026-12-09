@@ -253,12 +253,15 @@
   function totalMarks(draft) {
     return Math.round(draft.questions.reduce(function (sum, q) { return sum + (Number(q.marks) || 0); }, 0) * 100) / 100;
   }
-  function fileBytes(draft) {
+  function fileBytes(draft, blobs) {
     const seen = new Map();
     draft.attachments.forEach(function (a) { seen.set(a.id, a.size || 0); });
     draft.questions.forEach(function (q) {
       q.media.forEach(function (m) { seen.set(m.id, m.size || 0); });
-      if (q.diagram && q.diagram.imageId) seen.set(q.diagram.imageId, q.diagram.imageSize || 0);
+      if (q.diagram && q.diagram.imageId) {
+        const blob = blobs && blobs[q.diagram.imageId];
+        seen.set(q.diagram.imageId, q.diagram.imageSize || (blob && blob.size) || 0);
+      }
     });
     return Array.from(seen.values()).reduce(function (a, b) { return a + b; }, 0);
   }
@@ -533,7 +536,7 @@
         props.addFile(file).then(function (meta) {
           if (!meta) return null;
           return Diagram.loadImage(meta.blob).then(function (img) {
-            patch({ diagram: Diagram.normalize({ imageId: meta.id, width: img.naturalWidth, height: img.naturalHeight }) });
+            patch({ diagram: Diagram.normalize({ imageId: meta.id, imageSize: meta.size, width: img.naturalWidth, height: img.naturalHeight }) });
             if (d) props.offerUndo('Image replaced', q.id, { diagram: d, parts: q.parts });
             props.openDiagram(q.id);
           });
@@ -884,7 +887,7 @@
       // Copies the file into memory so it survives even if the device file moves.
       function addFile(file) {
         if (file.size > MAX_FILE_BYTES) { notify(file.name + ' is larger than 15 MB.'); return Promise.resolve(null); }
-        if (fileBytes(draftRef.current) + file.size > MAX_TOTAL_FILES) { notify('Files cannot exceed 30 MB in total.'); return Promise.resolve(null); }
+        if (fileBytes(draftRef.current, blobs.current) + file.size > MAX_TOTAL_FILES) { notify('Files cannot exceed 30 MB in total.'); return Promise.resolve(null); }
         setAdding(true);
         return file.arrayBuffer().then(function (buffer) {
           const meta = { id: makeId(), name: file.name.slice(0, 180), type: file.type, size: file.size };
