@@ -141,9 +141,12 @@
     });
   }
 
-  function getDraft(id) {
+  function getDraft(id, schoolId, teacherId) {
     return transact('readonly', function (drafts, files, out) {
-      drafts.get(id).onsuccess = function (e) { out.value = e.target.result; };
+      drafts.get(id).onsuccess = function (e) {
+        const record = e.target.result;
+        out.value = owns(record, schoolId, teacherId) ? record : undefined;
+      };
     });
   }
 
@@ -253,7 +256,10 @@
   function fileBytes(draft) {
     const seen = new Map();
     draft.attachments.forEach(function (a) { seen.set(a.id, a.size || 0); });
-    draft.questions.forEach(function (q) { q.media.forEach(function (m) { seen.set(m.id, m.size || 0); }); });
+    draft.questions.forEach(function (q) {
+      q.media.forEach(function (m) { seen.set(m.id, m.size || 0); });
+      if (q.diagram && q.diagram.imageId) seen.set(q.diagram.imageId, q.diagram.imageSize || 0);
+    });
     return Array.from(seen.values()).reduce(function (a, b) { return a + b; }, 0);
   }
 
@@ -380,7 +386,24 @@
         item.mode = q.mode;
         item.responseMethod = q.mode === 'draw' ? q.responseMethod : '';
         // the learner receives a flattened picture built from this, never the original file
-        item.diagram = q.diagram;
+        if (q.diagram) {
+          // Construct a learner-safe diagram object. Never pass teacher-only marks
+          // or unrecognized internal annotation properties into learner data.
+          item.diagram = {
+            imageId: q.diagram.imageId,
+            width: q.diagram.width,
+            height: q.diagram.height,
+            rotation: q.diagram.rotation,
+            crop: q.diagram.crop ? { x: q.diagram.crop.x, y: q.diagram.crop.y, w: q.diagram.crop.w, h: q.diagram.crop.h } : null,
+            annotations: (q.diagram.annotations || []).filter(function (a) { return !a.teacherOnly; }).map(function (a) {
+              const safe = { type: a.type, pts: Array.isArray(a.pts) ? a.pts.map(function (p) { return [p[0], p[1]]; }) : [] };
+              ['width', 'size', 'color', 'text'].forEach(function (key) {
+                if (a[key] !== undefined) safe[key] = a[key];
+              });
+              return safe;
+            })
+          };
+        } else item.diagram = null;
         item.parts = activeParts(q).map(function (p) { return { label: p.label, marks: p.marks, unit: p.unit }; });
       }
       return item;
@@ -945,8 +968,10 @@
           notify('Finish these before previewing: ' + first.message);
           return;
         }
-        save();
-        go('preview');
+        save().then(function (ok) {
+          if (ok) go('preview');
+          else notify('Your assignment could not be saved. Check the saving message and try again before previewing.');
+        });
       }
       function leave() {
         const back = function () { if (typeof componentProps.onBack === 'function') componentProps.onBack(); };
