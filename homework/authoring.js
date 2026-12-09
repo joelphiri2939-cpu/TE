@@ -794,7 +794,7 @@
       const mainRef = useRef(null);
       const pendingFiles = useRef(0);
       function beginFileOperation() { pendingFiles.current++; setAdding(true); }
-      function endFileOperation() { pendingFiles.current = Math.max(0, pendingFiles.current - 1); if (!pendingFiles.current) setAdding(false); }
+      function endFileOperation() { pendingFiles.current = Math.max(0, pendingFiles.current - 1); if (!pendingFiles.current && alive.current) setAdding(false); }
 
       useEffect(function () {
         if (!existingId) return;
