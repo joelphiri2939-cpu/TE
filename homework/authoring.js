@@ -975,7 +975,7 @@
       }
 
       function openPreview() {
-        if (adding) {
+        if (pendingFiles.current > 0) {
           notify('Wait for the file to finish adding before previewing.');
           return;
         }
