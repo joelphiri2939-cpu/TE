@@ -40,6 +40,7 @@
     const d = diagram || {};
     return {
       imageId: d.imageId || '',
+      imageSize: Number(d.imageSize) || 0,
       width: Number(d.width) || 0,
       height: Number(d.height) || 0,
       rotation: [0, 90, 180, 270].indexOf(d.rotation) >= 0 ? d.rotation : 0,
