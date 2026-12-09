@@ -841,7 +841,10 @@
         clearTimeout(timer.current);
         chain.current = chain.current.then(function () {
           if (conflictRef.current) return false;
-          if (version.current === savedVersion.current && revision.current > 0) return true;
+          if (version.current === savedVersion.current && revision.current > 0) {
+            if (alive.current) setStatus({ kind: 'saved', text: 'Already saved on this device · ' + new Date().toLocaleTimeString() });
+            return true;
+          }
           const saving = version.current;
           const snapshot = Object.assign({}, draftRef.current, { updatedAt: new Date().toISOString() });
           snapshot.complete = validateDraft(snapshot, blobs.current).valid;
@@ -860,6 +863,10 @@
             if (alive.current) setStatus({ kind: 'failed', text: 'Not saved: ' + (error.message || 'storage error') });
             return false;
           });
+        }).catch(function (error) {
+          if (alive.current) setStatus({ kind: 'failed', text: 'Not saved: ' + (error && error.message ? error.message : 'unexpected storage error') });
+          console.error('[TeachMate Homework] Draft save failed:', error);
+          return false;
         });
         return chain.current;
       }
@@ -995,6 +1002,22 @@
         return save().then(function (ok) {
           if (!ok) return false;
           return version.current === savedVersion.current ? true : saveUntilCurrent();
+        });
+      }
+
+      function handleManualSave() {
+        if (loading) { notify('Please wait until the assignment has finished opening.'); return; }
+        if (pendingFiles.current > 0) { notify('Please wait until files finish adding before saving.'); return; }
+        if (version.current === 0 && revision.current === 0) version.current = 1;
+        setStatus({ kind: 'saving', text: 'Saving…' });
+        saveRef.current().then(function (ok) {
+          if (!ok && alive.current) notify('The draft was not saved. Check the status message above and try again.');
+        }).catch(function (error) {
+          console.error('[TeachMate Homework] Manual draft save failed:', error);
+          if (alive.current) {
+            setStatus({ kind: 'failed', text: 'Not saved: ' + (error && error.message ? error.message : 'unexpected storage error') });
+            notify('The draft could not be saved. Please try again.');
+          }
         });
       }
 
@@ -1149,10 +1172,7 @@
         ),
         h('div', { className: 'tma-bar' },
           h('span', { className: 'tma-bar-info' }, validation.totalMarks + ' marks · ' + (validation.valid ? 'Ready to preview' : 'Incomplete: ' + validation.errors.length + ' to finish')),
-          button(status.kind === 'saving' ? 'Saving…' : 'Save draft', function () {
-            if (version.current === 0 && revision.current === 0) version.current = 1;
-            save();
-          }, 'light'),
+          button(status.kind === 'saving' ? 'Saving…' : 'Save draft', handleManualSave, 'light', { disabled: status.kind === 'saving' || loading || adding }),
           section === 'preview' ? button('Continue editing', function () { go('questions'); }, 'lime') : button('Preview assignment', openPreview, 'lime')
         ),
         picker ? h(Dialog, { title: 'Choose a question type', onClose: function () { setPicker(false); } },
