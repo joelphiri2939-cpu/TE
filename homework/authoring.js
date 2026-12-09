@@ -253,7 +253,7 @@
   // datetime-local values are wall-clock times, not UTC timestamps.
   // Parse their components explicitly so device timezone parsing cannot shift them.
   function parseLocalDateTime(value) {
-    const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/.exec(String(value || ''));
+    const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(String(value || ''));
     if (!match) return NaN;
     const parts = match.slice(1).map(Number);
     const date = new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], 0, 0);
