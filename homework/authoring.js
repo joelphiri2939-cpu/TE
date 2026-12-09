@@ -179,6 +179,7 @@
     return 'hw-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
   }
   const text = function (value) { return String(value == null ? '' : value).trim(); };
+  const classKey = function (value) { return text(value).replace(/\\s+/g, '_').toLowerCase(); };
   const blank = function () { return { id: makeId(), text: '' }; };
   const newPair = function () { return { id: makeId(), left: '', right: '' }; };
   const newItem = function (extra) { return Object.assign({ id: makeId(), label: '', answer: '', alternatives: '', marks: 1, tolerance: '', unit: '', guidance: '' }, extra); };
@@ -830,10 +831,24 @@
       }, []);
 
       useEffect(function () {
-        if (config.classes || typeof global.getIndexedDB !== 'function') return;
-        Promise.resolve(global.getIndexedDB('classes')).then(function (list) {
-          if (alive.current && Array.isArray(list)) setClasses(list);
-        }).catch(function () { /* free text entry still works */ });
+        if (Array.isArray(config.classes)) {
+          setClasses(config.classes.filter(function (value) { return typeof value === 'string' && text(value); }));
+          return;
+        }
+        if (typeof global.getIndexedDB !== 'function') return;
+        // Only use the signed-in teacher's assigned classes. Never expose the
+        // school's complete class list as a fallback in the assignment form.
+        Promise.resolve(global.getIndexedDB('userProfile', teacherId)).then(function (profile) {
+          if (!alive.current || !profile) return;
+          const assigned = Array.isArray(profile.assignedClasses) && profile.assignedClasses.length
+            ? profile.assignedClasses : Array.isArray(profile.classes) ? profile.classes : [];
+          setClasses(assigned.map(function (value) {
+            return typeof value === 'string' ? text(value) : '';
+          }).filter(Boolean));
+        }).catch(function (error) {
+          console.warn('[TeachMate Homework] Could not load this teacher\'s assigned classes:', error);
+          if (alive.current) setClasses([]);
+        });
       }, []);
 
       // Saves run one at a time. Resolves true only when IndexedDB confirmed the write.
@@ -1067,12 +1082,24 @@
           h(Heading, { title: 'Assignment details', note: 'What the work is about and when it is due.' }),
           h('div', { className: 'tma-card tma-grid' },
             h(Field, { label: 'Assignment title', required: true, wide: true, error: fieldError('title') }, input(draft.title, function (v) { set({ title: v }); }, { maxLength: 160 })),
-            h(Field, { label: 'Class or year group', required: true, error: fieldError('className') },
-              input(draft.className, function (v) { set({ className: v }); }, { maxLength: 120, list: 'tma-classes', placeholder: 'Grade 7, Year 8, Form 2…' }),
-              h('datalist', { id: 'tma-classes' }, classes.map(function (c, i) {
-                const name = typeof c === 'string' ? c.replace(/_/g, ' ') : c.name || c.className || c.id;
-                return h('option', { key: i, value: name });
-              }))),
+            h(Field, {
+              label: 'Assigned class', required: true, error: fieldError('className'),
+              hint: classes.length ? 'Choose one of the classes assigned to your teacher account.' : 'No classes are currently assigned to your teacher account.'
+            },
+              h('select', {
+                value: classes.find(function (value) { return classKey(value) === classKey(draft.className); }) || '',
+                disabled: !classes.length,
+                onChange: function (e) { set({ className: e.target.value }); },
+                'aria-label': 'Select assigned class'
+              },
+                h('option', { value: '' }, classes.length ? 'Select a class…' : 'No assigned classes'),
+                classes.map(function (value) {
+                  return h('option', { key: value, value: value }, value.replace(/_/g, ' '));
+                }),
+                draft.className && !classes.some(function (value) { return classKey(value) === classKey(draft.className); })
+                  ? h('option', { value: '', disabled: true }, 'Previously selected class is no longer assigned')
+                  : null
+              )),
             h(Field, { label: 'Subject', required: true, error: fieldError('subject') }, input(draft.subject, function (v) { set({ subject: v }); }, { maxLength: 120 })),
             h(Field, { label: 'Topic or unit' }, input(draft.topic, function (v) { set({ topic: v }); }, { maxLength: 160 })),
             h(Field, { label: 'Due date and time', required: true, error: fieldError('dueAt') },
