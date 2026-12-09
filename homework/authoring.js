@@ -1087,9 +1087,9 @@
               hint: classes.length ? 'Choose one of the classes assigned to your teacher account.' : 'No classes are currently assigned to your teacher account.'
             },
               h('select', {
-                value: classes.find(function (value) { return classKey(value) === classKey(draft.className); }) || '',
+                value: classes.find(function (value) { return classKey(value) === classKey(draft.className); }) || (draft.className ? '__unavailable__' : ''),
                 disabled: !classes.length,
-                onChange: function (e) { set({ className: e.target.value }); },
+                onChange: function (e) { set({ className: e.target.value === '__unavailable__' ? '' : e.target.value }); },
                 'aria-label': 'Select assigned class'
               },
                 h('option', { value: '' }, classes.length ? 'Select a class…' : 'No assigned classes'),
@@ -1097,7 +1097,7 @@
                   return h('option', { key: value, value: value }, value.replace(/_/g, ' '));
                 }),
                 draft.className && !classes.some(function (value) { return classKey(value) === classKey(draft.className); })
-                  ? h('option', { value: '', disabled: true }, 'Previously selected class is no longer assigned')
+                  ? h('option', { value: '__unavailable__', disabled: true }, 'Previously selected class is no longer assigned')
                   : null
               )),
             h(Field, { label: 'Subject', required: true, error: fieldError('subject') }, input(draft.subject, function (v) { set({ subject: v }); }, { maxLength: 120 })),
