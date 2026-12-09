@@ -14,7 +14,8 @@
   const COLORS = ['#191a23', '#e5383b', '#1d6fe8', '#12924f', '#f08c00', '#8b3fd9', '#b9ff66', '#ffffff'];
   const SYMBOLS = ['°', 'θ', 'α', 'β', 'π', 'Δ', 'Ω', 'µ', 'λ', '±', '×', '÷', '√', '²', '³', '≈', '→', '⇌'];
   const TOOLS = [
-    ['select', '↖', 'Select'], ['pan', '✋', 'Pan'], ['marker', 'Ⓧ', 'Part marker'],
+    ['select', '↖', 'Select'], ['pan', '✋', 'Pan'], ['erase', '⌫', 'Erase'], ['marker', 'Ⓧ', 'Part marker'],
+
     ['arrow', '↗', 'Arrow'], ['line', '╱', 'Line'], ['text', 'T', 'Text'],
     ['rect', '▭', 'Box'], ['ellipse', '◯', 'Circle'], ['free', '✎', 'Draw'],
     ['measure', '↔', 'Measure'], ['angle', '∠', 'Angle'], ['cover', '▮', 'Cover'],
@@ -22,6 +23,7 @@
   ];
   const HINTS = {
     select: 'Tap a mark to select it. Drag to move it, or drag a round handle to resize.',
+    erase: 'Tap or drag across any annotation to erase it. The original image stays untouched.',
     pan: 'Drag to move around. Pinch or use + and − to zoom.',
     marker: 'Drag from the part to where its letter should sit, or tap to place a letter on the part.',
     angle: 'Tap three points: end of one side, the corner, end of the other side.',
@@ -320,6 +322,18 @@
         commit(withAnnotations(d.annotations.filter(function (a) { return a.id !== selected; })));
         setSelected('');
       }
+      function eraseAt(e, gestureState, directTarget) {
+        const element = directTarget || (document.elementFromPoint ? document.elementFromPoint(e.clientX, e.clientY) : e.target);
+        const hit = element && element.closest ? element.closest('[data-ann]') : null;
+        const id = hit && hit.getAttribute('data-ann');
+        if (!id || gestureState.erased.has(id)) return;
+        const annotations = live.current.annotations;
+        if (!annotations.some(function (a) { return a.id === id; })) return;
+        gestureState.erased.add(id);
+        gestureState.changed = true;
+        show(withAnnotations(annotations.filter(function (a) { return a.id !== id; })));
+        if (selected === id) setSelected('');
+      }
       function add(annotation) {
         const a = Object.assign({ id: uid(), color: style.color, width: style.width, size: style.size, text: '' }, annotation);
         commit(withAnnotations(live.current.annotations.concat(a)));
@@ -354,6 +368,9 @@
         const handle = target && target.getAttribute('data-handle');
         if (handle !== null && handle !== undefined && current) {
           gesture.current = { kind: 'handle', index: Number(handle), id: current.id, before: d, original: current };
+        } else if (tool === 'erase') {
+          gesture.current = { kind: 'erase', before: d, erased: new Set(), changed: false };
+          eraseAt(e, gesture.current, target);
         } else if (tool === 'select') {
           const id = target ? target.getAttribute('data-ann') : '';
           setSelected(id || '');
@@ -381,6 +398,7 @@
           }
           return;
         }
+        if (g.kind === 'erase') { eraseAt(e, g); return; }
         if (g.kind === 'pan') {
           const u = unitsPerPixel();
           setView({ z: g.view.z, dx: g.view.dx - (e.clientX - g.x) * u, dy: g.view.dy - (e.clientY - g.y) * u });
@@ -424,6 +442,7 @@
         gesture.current = null;
         if (e.type === 'pointercancel') { if (g.before) show(g.before); setDraft(null); return; }
         if ((g.kind === 'move' || g.kind === 'handle') && g.changed) commit(live.current, g.before);
+        else if (g.kind === 'erase' && g.changed) commit(live.current, g.before);
         else if (g.kind === 'text') { add({ type: 'text', pts: [g.point], text: 'Text' }); setTool('select'); }
         else if (g.kind === 'angle') {
           const pts = (draft && draft.type === 'angle' ? draft.pts : []).concat([g.point]);
