@@ -250,6 +250,26 @@
     });
   }
 
+  // datetime-local values are wall-clock times, not UTC timestamps.
+  // Parse their components explicitly so device timezone parsing cannot shift them.
+  function parseLocalDateTime(value) {
+    const match = /^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2})$/.exec(String(value || ''));
+    if (!match) return NaN;
+    const parts = match.slice(1).map(Number);
+    const date = new Date(parts[0], parts[1] - 1, parts[2], parts[3], parts[4], 0, 0);
+    if (date.getFullYear() !== parts[0] || date.getMonth() !== parts[1] - 1 ||
+        date.getDate() !== parts[2] || date.getHours() !== parts[3] ||
+        date.getMinutes() !== parts[4]) return NaN;
+    return date.getTime();
+  }
+
+  function localDateTimeNow() {
+    const d = new Date();
+    const pad = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
   function totalMarks(draft) {
     return Math.round(draft.questions.reduce(function (sum, q) { return sum + (Number(q.marks) || 0); }, 0) * 100) / 100;
   }
@@ -329,7 +349,7 @@
     if (!text(draft.className)) add('className', 'details', 'Choose or enter a class.');
     if (!text(draft.subject)) add('subject', 'details', 'Choose or enter a subject.');
     if (!text(draft.instructions)) add('instructions', 'details', 'Write instructions for learners.');
-    const due = draft.dueAt ? new Date(draft.dueAt).getTime() : NaN;
+    const due = parseLocalDateTime(draft.dueAt);
     if (!Number.isFinite(due)) add('dueAt', 'details', 'Set a valid due date and time.');
     else if (due <= Date.now()) add('dueAt', 'details', 'The due date must be in the future.');
     const minutes = Number(draft.estimatedMinutes);
@@ -856,6 +876,10 @@
         timer.current = setTimeout(function () { saveRef.current(); }, 1200);
       }
       const set = function (patch) { change(function (d) { return Object.assign({}, d, patch); }); };
+      function handleDueDateInput(event) {
+        const value = event.target.value;
+        if (value !== draftRef.current.dueAt) set({ dueAt: value });
+      }
       function patchQuestion(id, patch) {
         change(function (d) {
           return Object.assign({}, d, { questions: d.questions.map(function (q) { return q.id === id ? syncDiagram(Object.assign({}, q, patch)) : q; }) });
@@ -1028,7 +1052,12 @@
               }))),
             h(Field, { label: 'Subject', required: true, error: fieldError('subject') }, input(draft.subject, function (v) { set({ subject: v }); }, { maxLength: 120 })),
             h(Field, { label: 'Topic or unit' }, input(draft.topic, function (v) { set({ topic: v }); }, { maxLength: 160 })),
-            h(Field, { label: 'Due date and time', required: true, error: fieldError('dueAt') }, input(draft.dueAt, function (v) { set({ dueAt: v }); }, { type: 'datetime-local' })),
+            h(Field, { label: 'Due date and time', required: true, error: fieldError('dueAt') },
+              h('input', {
+                type: 'datetime-local', value: draft.dueAt || '', min: localDateTimeNow(),
+                onInput: handleDueDateInput, onChange: handleDueDateInput,
+                'aria-label': 'Assignment due date and time'
+              })),
             h(Field, { label: 'Learning objectives', wide: true }, area(draft.learningObjectives, function (v) { set({ learningObjectives: v }); }, { maxLength: 1200 })),
             h(Field, { label: 'Instructions for learners', required: true, wide: true, error: fieldError('instructions') }, area(draft.instructions, function (v) { set({ instructions: v }); }, { rows: 4, maxLength: 5000 }))
           ));
