@@ -147,8 +147,9 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await studentRef(u.schoolId, studentId).get();
     if (!snap.exists) throw new HttpError(404, 'not_found', 'That student does not exist in this school.');
     const student = snap.data();
-    const loginId = String(student.studentId || studentId).trim();
-    if (!/^[A-Za-z0-9_-]{2,64}$/.test(loginId)) throw bad('The student record has an invalid Student ID. Correct it before enabling homework login.');
+    const candidateLoginId = String(student.studentId || studentId).trim();
+    const loginId = /^[A-Za-z0-9._-]{2,64}$/.test(candidateLoginId) ? candidateLoginId : studentId;
+    if (!/^[A-Za-z0-9._-]{2,64}$/.test(loginId)) throw bad('The student record has an invalid Student ID. Correct it before enabling homework login.');
     const duplicate = await db().collection(`schools/${u.schoolId}/studentHomeworkCredentials`).where('loginId', '==', loginId).limit(2).get();
     if (duplicate.docs.some((d) => d.id !== studentId)) throw new HttpError(409, 'conflict', 'Another student in this school already uses that Student ID.');
     const classId = String(student.classId || student.class || '');
@@ -179,7 +180,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const loginId = String(studentLoginId || '').trim();
     const loginKey = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + loginId;
     if (limitedLogin(loginKey)) throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Wait a minute and try again.');
-    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(loginId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
+    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9._-]{2,64}$/.test(loginId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
       throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     }
     const apiKey = process.env.FIREBASE_WEB_API_KEY;
