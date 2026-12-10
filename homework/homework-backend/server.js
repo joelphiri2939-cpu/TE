@@ -245,20 +245,27 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!classId) throw new HttpError(409, 'conflict', 'Your school must assign you to a class before activation.');
     const ref = activationRef(school.id, student.docId);
     const codeHash = crypto.createHash('sha256').update(activationCode).digest('hex');
-    const txResult = await db().runTransaction(async tx => {
+    const reservation = crypto.randomBytes(16).toString('hex');
+    const reserved = await db().runTransaction(async tx => {
       const snap = await tx.get(ref);
-      if (!snap.exists) throw new HttpError(400, 'invalid', 'The activation code is invalid or expired. Ask your school for a new code.');
+      if (!snap.exists) return { error: 'invalid' };
       const data = snap.data();
-      if (data.usedAt || Number(data.expiresAtMs) < now() || data.officialStudentId !== student.officialId) throw new HttpError(400, 'expired', 'The activation code is invalid or expired. Ask your school for a new code.');
-      if (Number(data.attempts || 0) >= 5) throw new HttpError(429, 'rate_limited', 'Too many activation attempts. Ask your school for a new code.');
+      if (data.usedAt || Number(data.expiresAtMs) < now() || data.officialStudentId !== student.officialId) return { error: 'expired' };
+      if (Number(data.attempts || 0) >= 5) return { error: 'rate_limited' };
       if (data.codeHash !== codeHash) {
         tx.update(ref, { attempts: admin.firestore.FieldValue.increment(1) });
-        throw new HttpError(400, 'invalid', 'The activation code is incorrect.');
+        return { error: 'invalid' };
       }
-      tx.update(ref, { usedAt: admin.firestore.FieldValue.serverTimestamp(), codeHash: null });
-      return true;
+      if (data.processingUntilMs && Number(data.processingUntilMs) > now()) return { error: 'processing' };
+      tx.update(ref, { processingNonce: reservation, processingUntilMs: now() + 60000 });
+      return { ok: true };
     });
-    if (!txResult) throw new HttpError(400, 'invalid', 'Activation could not be completed.');
+    if (!reserved.ok) {
+      if (reserved.error === 'rate_limited') throw new HttpError(429, 'rate_limited', 'Too many activation attempts. Ask your school for a new code.');
+      if (reserved.error === 'expired') throw new HttpError(400, 'expired', 'The activation code is invalid or expired. Ask your school for a new code.');
+      if (reserved.error === 'processing') throw new HttpError(409, 'conflict', 'This activation is already being processed. Wait and try again.');
+      throw new HttpError(400, 'invalid', 'The activation code is incorrect or invalid. Check it and try again.');
+    }
     const recordId = student.docId;
     const uid = 'stu_' + crypto.createHash('sha256').update(school.id + ':' + recordId).digest('hex').slice(0, 48);
     const email = uid + '@students.teachmate.invalid';
@@ -280,6 +287,12 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       schoolName: String(school.data().name || '').slice(0, 120)
     };
     await db().doc('users/' + uid).set({ ...identity, uid, accountStatus: 'active', createdBy: 'homework-student-activation', updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    await db().runTransaction(async tx => {
+      const current = await tx.get(ref);
+      if (!current.exists || current.data().processingNonce !== reservation) throw new HttpError(409, 'conflict', 'The activation reservation expired. Ask your school for a new code.');
+      tx.update(ref, { usedAt: admin.firestore.FieldValue.serverTimestamp(), codeHash: null, processingNonce: null, processingUntilMs: null });
+    });
+
     const customToken = await admin.auth().createCustomToken(uid, identity);
     res.set('Cache-Control', 'no-store');
     res.json({ activated: true, customToken, identity });
