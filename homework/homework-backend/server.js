@@ -137,7 +137,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
 
 
   // ── Student credential issuance ───────────────────────────────────────────
-  // Student login ID is the existing student document ID. Password hashes are
+  // Student login ID uses the school's existing Student ID field (falling back to document ID). Password hashes are
   // stored in a backend-only subcollection, never in the learner-readable record.
   app.post('/homework/students/credentials', requireUser, wrap(async (req, res) => {
     const u = req.user; requireLeader(u);
@@ -172,7 +172,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const loginId = String(studentLoginId || '').trim();
     const loginKey = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + loginId;
     if (limitedLogin(loginKey)) throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Wait a minute and try again.');
-    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
+    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(loginId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
       throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     }
     const schoolSnap = await db().collection('schools').where('schoolCode', '==', code).limit(1).get();
