@@ -164,14 +164,5 @@ body > .tma-host > .tma-studio{z-index:950}
   .tma-preview-title{flex-direction:column;gap:2px}
 }
 
-/* saved drafts list on the Homework dashboard (rendered by homework.js) */
-#homework-root .tma-saved-drafts{display:grid;gap:10px}
-#homework-root .tma-saved-draft{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px;border:1px solid var(--tmh-line,#e7ebf2);border-radius:12px;background:#fff}
-#homework-root .tma-saved-draft-copy{display:grid;gap:4px;min-width:0}
-#homework-root .tma-saved-draft-copy strong{font-size:14px;color:var(--tmh-ink,#17243a);overflow-wrap:anywhere}
-#homework-root .tma-saved-draft-copy span{font-size:12px;color:#526078}
-#homework-root .tma-saved-draft-copy small{font-size:10px;color:var(--tmh-muted,#718096)}
-#homework-root .tma-saved-draft-actions{display:flex;gap:7px;flex-shrink:0}
-#homework-root .tmh-btn.tmh-btn-sm{width:auto;min-height:34px;padding:7px 10px;margin:0;border-radius:8px;font-size:11px}
-@media(max-width:620px){#homework-root .tma-saved-draft{align-items:flex-start;flex-direction:column}#homework-root .tma-saved-draft-actions{width:100%}#homework-root .tma-saved-draft-actions .tmh-btn{flex:1}}
-
+.tma-progress{height:14px;border:1px solid var(--ink);border-radius:99px;overflow:hidden;margin:12px 0;background:var(--grey)}
+.tma-progress i{display:block;height:100%;background:var(--lime);transition:width .2s}
