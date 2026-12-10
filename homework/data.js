@@ -344,8 +344,17 @@
       progress({ text: 'Preparing diagrams and files…', pct: 5 });
       return prepare(draft, blobs).then(function (prepared) {
         const records = buildRecords(me, draft, prepared, publishId);
-        return uploadDiagramPackage({ assignmentId: draft.id, publishId: publishId, files: prepared.files, onProgress: progress }).then(function () {
-          uploaded = true;
+        // Text-only assignments have no objects to upload. Skip the signing and
+        // verification endpoints (which require at least one resource), but
+        // continue through the same Firestore publication transaction.
+        const upload = prepared.files.length
+          ? uploadDiagramPackage({ assignmentId: draft.id, publishId: publishId, files: prepared.files, onProgress: progress }).then(function () {
+              uploaded = true;
+            })
+          : Promise.resolve().then(function () {
+              uploaded = true; // Nothing was uploaded, so failure cleanup has no objects to discard.
+            });
+        return upload.then(function () {
           progress({ text: 'Publishing…', pct: 94 });
           return commitPublication(me, draft, records);
         });
