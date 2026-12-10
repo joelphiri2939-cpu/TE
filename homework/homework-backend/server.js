@@ -80,7 +80,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   const isStudent = (u) => u.role.toLowerCase() === 'student' && u.accountStatus === 'active' && !!u.studentId && !!u.classId;
   const requirePublisher = (u) => { if (!isTeacher(u)) throw new HttpError(403, 'forbidden', 'Only active teachers can publish assignments.'); };
   const requireLeader = (u) => { if (!isLeader(u)) throw new HttpError(403, 'forbidden', 'Only an authorized school leader can manage student login credentials.'); };
-  const classKey = (value) => String(value || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\\s+/g, ' ');
+  const classKey = (value) => String(value || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
   const studentRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/students/${studentId}`);
   const studentCredentialsRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/studentHomeworkCredentials/${studentId}`);
   const studentSubcollection = (u, name) => `schools/${u.schoolId}/students/${u.studentId}/${name}`;
