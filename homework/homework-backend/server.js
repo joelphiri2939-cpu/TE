@@ -137,15 +137,14 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
 
 
   // ── Student credential issuance ───────────────────────────────────────────
-  // Student login ID uses the school's existing Student ID field (falling back to document ID). Password hashes are
-  // stored in a backend-only subcollection, never in the learner-readable record.
+  // Firebase Authentication stores/verifies student passwords. Firestore only
+  // stores the mapping from the school Student ID to the Firebase Auth UID.
   app.post('/homework/students/credentials', requireUser, wrap(async (req, res) => {
     const u = req.user; requireLeader(u);
     const { studentId, password } = req.body || {};
-    if (typeof studentId !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId)) throw bad('A valid student ID is required.');
+    if (typeof studentId !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId)) throw bad('A valid student record ID is required.');
     if (typeof password !== 'string' || password.length < 8 || password.length > 100) throw bad('Student passwords must be between 8 and 100 characters.');
-    const ref = studentRef(u.schoolId, studentId);
-    const snap = await ref.get();
+    const snap = await studentRef(u.schoolId, studentId).get();
     if (!snap.exists) throw new HttpError(404, 'not_found', 'That student does not exist in this school.');
     const student = snap.data();
     const loginId = String(student.studentId || studentId).trim();
@@ -155,17 +154,25 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const classId = String(student.classId || student.class || '');
     if (!classId) throw bad('This student must be assigned to a class before login can be enabled.');
     if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(409, 'conflict', 'Login cannot be enabled for an inactive student.');
-    const salt = crypto.randomBytes(16).toString('hex');
-    const hash = (await new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve(key)))).toString('hex');
+
+    const uid = 'stu_' + crypto.createHash('sha256').update(u.schoolId + ':' + studentId).digest('hex').slice(0, 48);
+    const email = uid + '@students.teachmate.invalid';
+    try {
+      await admin.auth().getUser(uid);
+      await admin.auth().updateUser(uid, { email, password, displayName: String(student.name || student.fullName || 'Student').slice(0, 100), disabled: false, emailVerified: true });
+    } catch (error) {
+      if (error.code !== 'auth/user-not-found') throw error;
+      await admin.auth().createUser({ uid, email, password, displayName: String(student.name || student.fullName || 'Student').slice(0, 100), disabled: false, emailVerified: true });
+    }
     await studentCredentialsRef(u.schoolId, studentId).set({
-      studentId, loginId, schoolId: u.schoolId, salt, hash, algorithm: 'scrypt',
+      studentId, loginId, schoolId: u.schoolId, uid, email,
       updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: u.uid
     });
     res.json({ configured: true, studentLoginId: loginId });
   }));
 
-  // Exchange school code + student ID + password for a Firebase custom token.
-  // No email address or permanent Firebase credential is exposed to the browser.
+  // Verify the supplied password with Firebase Authentication, then exchange
+  // the verified account for a short-lived custom token carrying student claims.
   app.post('/homework/student-auth/login', wrap(async (req, res) => {
     const { schoolCode, studentLoginId, password } = req.body || {};
     const code = String(schoolCode || '').trim().toUpperCase();
@@ -175,28 +182,41 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(loginId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
       throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     }
+    const apiKey = process.env.FIREBASE_WEB_API_KEY;
+    if (!apiKey) throw new HttpError(503, 'not_configured', 'Student sign-in is not configured on the homework service yet.');
     const schoolSnap = await db().collection('schools').where('schoolCode', '==', code).limit(1).get();
     if (schoolSnap.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const schoolDoc = schoolSnap.docs[0];
     const schoolId = schoolDoc.id;
     const credentialMatches = await db().collection(`schools/${schoolId}/studentHomeworkCredentials`).where('loginId', '==', loginId).limit(1).get();
     if (credentialMatches.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
-    const credentialSnap = credentialMatches.docs[0];
-    const studentId = credentialSnap.id;
+    const credential = credentialMatches.docs[0].data();
+    const studentId = String(credential.studentId || credentialMatches.docs[0].id);
+    const uid = String(credential.uid || '');
+    const email = String(credential.email || '');
+    if (!uid || !email || uid !== 'stu_' + crypto.createHash('sha256').update(schoolId + ':' + studentId).digest('hex').slice(0, 48)) {
+      throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    }
     const studentSnap = await studentRef(schoolId, studentId).get();
     if (!studentSnap.exists) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const student = studentSnap.data();
-    const credential = credentialSnap.data();
     if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
-    const salt = String(credential.salt || '');
-    const expected = String(credential.hash || '');
-    if (!/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{128}$/.test(expected)) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
-    const actual = await new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve(key)));
-    const expectedBuffer = Buffer.from(expected, 'hex');
-    if (actual.length !== expectedBuffer.length || !crypto.timingSafeEqual(actual, expectedBuffer)) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+
+    let verification;
+    try {
+      const response = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + encodeURIComponent(apiKey), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password, returnSecureToken: true })
+      });
+      verification = await response.json();
+      if (!response.ok || verification.localId !== uid) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(503, 'server', 'Student sign-in could not reach Firebase Authentication. Try again.');
+    }
+
     const classId = String(student.classId || student.class || '');
     if (!classId) throw new HttpError(403, 'forbidden', 'This student has not been assigned to a class.');
-    const uid = 'stu_' + crypto.createHash('sha256').update(schoolId + ':' + studentId).digest('hex').slice(0, 48);
     const identity = {
       role: 'student', schoolId, studentId, classId,
       name: String(student.name || student.fullName || 'Student').slice(0, 100),
