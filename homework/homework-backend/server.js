@@ -93,6 +93,40 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   const classKey = (value) => String(value || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
   const studentRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/students/${studentId}`);
   const studentCredentialsRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/studentHomeworkCredentials/${studentId}`);
+  const activationRef = (schoolId, studentRecordId) => db().doc(`schools/${schoolId}/studentHomeworkActivations/${studentRecordId}`);
+  const activeSchool = (data) => {
+    const status = String(data.status || '').trim().toLowerCase();
+    if (!['active', 'trial', 'approved'].includes(status)) return false;
+    const expiry = data.expiryDate;
+    if (expiry) {
+      const expiryMs = expiry.toDate ? expiry.toDate().getTime() : Date.parse(expiry);
+      if (Number.isFinite(expiryMs) && expiryMs < now()) return false;
+    }
+    return true;
+  };
+  async function schoolByCode(code) {
+    const snap = await db().collection('schools').where('schoolCode', '==', code).limit(2).get();
+    if (snap.size !== 1) return null;
+    const school = snap.docs[0];
+    if (!activeSchool(school.data())) return null;
+    return school;
+  }
+  async function findStudentByOfficialId(schoolId, suppliedId) {
+    const id = String(suppliedId || '').trim();
+    if (!/^[A-Za-z0-9._-]{2,64}$/.test(id)) return null;
+    const direct = await studentRef(schoolId, id).get();
+    if (direct.exists) {
+      const data = direct.data();
+      const official = String(data.studentId || direct.id).trim();
+      if (official === id) return { ref: direct.ref, docId: direct.id, data, officialId: official };
+    }
+    const matches = await db().collection(`schools/${schoolId}/students`).where('studentId', '==', id).limit(2).get();
+    if (matches.size !== 1) return null;
+    const doc = matches.docs[0];
+    return { ref: doc.ref, docId: doc.id, data: doc.data(), officialId: String(doc.data().studentId || doc.id).trim() };
+  }
+  const studentIsActive = (student) => !['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').trim().toLowerCase());
+
   const studentSubcollection = (u, name) => `schools/${u.schoolId}/students/${u.studentId}/${name}`;
 
   async function verifyStudentRecord(u) {
@@ -135,6 +169,121 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   app.get('/', (req, res) => res.json({ status: 'ok', service: 'teachmate-homework-backend' }));
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
+
+
+  // ── Public school and canonical Student ID verification ──────────────────
+  app.post('/homework/schools/verify', wrap(async (req, res) => {
+    const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
+    const key = 'school-verify:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code;
+    if (limitedLogin(key)) throw new HttpError(429, 'rate_limited', 'Too many verification attempts. Wait a minute and try again.');
+    if (!/^[A-Z0-9-]{3,24}$/.test(code)) throw bad('Enter a valid school code.');
+    const school = await schoolByCode(code);
+    if (!school) throw new HttpError(404, 'not_found', 'We could not verify an active school with that code.');
+    res.set('Cache-Control', 'no-store');
+    res.json({ verified: true, school: { id: school.id, name: String(school.data().name || 'School').slice(0, 120) } });
+  }));
+
+  app.post('/homework/students/verify', wrap(async (req, res) => {
+    const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
+    const suppliedId = String((req.body || {}).studentId || '').trim();
+    const key = 'student-verify:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + suppliedId;
+    if (limitedLogin(key)) throw new HttpError(429, 'rate_limited', 'Too many verification attempts. Wait a minute and try again.');
+    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9._-]{2,64}$/.test(suppliedId)) throw bad('Enter the school code and Student ID issued by the school.');
+    const school = await schoolByCode(code);
+    if (!school) throw new HttpError(404, 'not_found', 'We could not verify those school and student details.');
+    const student = await findStudentByOfficialId(school.id, suppliedId);
+    if (!student || !studentIsActive(student.data) || !String(student.data.classId || student.data.class || '').trim()) {
+      throw new HttpError(404, 'not_found', 'We could not verify those school and student details.');
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json({ verified: true, student: { studentId: student.officialId, name: String(student.data.name || student.data.fullName || 'Student').slice(0, 100), className: String(student.data.className || student.data.classId || student.data.class || '').slice(0, 100), activated: (await studentCredentialsRef(school.id, student.docId).get()).exists } });
+  }));
+
+  // ── Staff issues a one-time activation code; no permanent password chosen ─
+  app.post('/homework/students/activation-code', requireUser, wrap(async (req, res) => {
+    const u = req.user; requireLeader(u);
+    const recordId = String((req.body || {}).studentRecordId || '').trim();
+    if (!/^[A-Za-z0-9_-]{2,100}$/.test(recordId)) throw bad('A valid student record is required.');
+    const snap = await studentRef(u.schoolId, recordId).get();
+    if (!snap.exists) throw new HttpError(404, 'not_found', 'That student does not exist in this school.');
+    const student = snap.data();
+    if (!studentIsActive(student) || !String(student.classId || student.class || '').trim()) throw new HttpError(409, 'conflict', 'The student must be active and assigned to a class before activation.');
+    const officialId = String(student.studentId || snap.id).trim();
+    if (!/^[A-Za-z0-9._-]{2,64}$/.test(officialId)) throw bad('The student record does not contain a valid Student ID.');
+    const uid = 'stu_' + crypto.createHash('sha256').update(u.schoolId + ':' + recordId).digest('hex').slice(0, 48);
+    const codeValue = crypto.randomBytes(9).toString('base64url').toUpperCase();
+    const codeHash = crypto.createHash('sha256').update(codeValue).digest('hex');
+    const expiresAtMs = now() + 24 * 60 * 60 * 1000;
+    await activationRef(u.schoolId, recordId).set({
+      studentRecordId: recordId, officialStudentId: officialId, codeHash, expiresAtMs,
+      attempts: 0, usedAt: null, createdBy: u.uid,
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ issued: true, activationCode: codeValue, expiresAt: new Date(expiresAtMs).toISOString(), studentId: officialId, studentName: String(student.name || student.fullName || 'Student').slice(0, 100) });
+  }));
+
+  // ── Student creates their own password using the one-time activation code ─
+  app.post('/homework/student-auth/activate', wrap(async (req, res) => {
+    const body = req.body || {};
+    const schoolCode = String(body.schoolCode || '').trim().toUpperCase();
+    const suppliedId = String(body.studentId || '').trim();
+    const activationCode = String(body.activationCode || '').trim().toUpperCase();
+    const password = body.password;
+    const attemptKey = 'activate:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + schoolCode + ':' + suppliedId;
+    if (limitedLogin(attemptKey)) throw new HttpError(429, 'rate_limited', 'Too many activation attempts. Wait a minute and try again.');
+    if (!/^[A-Z0-9-]{3,24}$/.test(schoolCode) || !/^[A-Za-z0-9._-]{2,64}$/.test(suppliedId) || !/^[A-Z0-9_-]{10,40}$/.test(activationCode) || typeof password !== 'string' || password.length < 8 || password.length > 100) {
+      throw new HttpError(400, 'invalid', 'Check the details and use a password between 8 and 100 characters.');
+    }
+    const apiKey = process.env.FIREBASE_WEB_API_KEY;
+    if (!apiKey) throw new HttpError(503, 'not_configured', 'Student sign-in is not configured on the homework service yet.');
+    const school = await schoolByCode(schoolCode);
+    if (!school) throw new HttpError(404, 'not_found', 'We could not verify those activation details.');
+    const student = await findStudentByOfficialId(school.id, suppliedId);
+    if (!student || !studentIsActive(student.data)) throw new HttpError(404, 'not_found', 'We could not verify those activation details.');
+    const classId = String(student.data.classId || student.data.class || '').trim();
+    if (!classId) throw new HttpError(409, 'conflict', 'Your school must assign you to a class before activation.');
+    const ref = activationRef(school.id, student.docId);
+    const codeHash = crypto.createHash('sha256').update(activationCode).digest('hex');
+    const txResult = await db().runTransaction(async tx => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) throw new HttpError(400, 'invalid', 'The activation code is invalid or expired. Ask your school for a new code.');
+      const data = snap.data();
+      if (data.usedAt || Number(data.expiresAtMs) < now() || data.officialStudentId !== student.officialId) throw new HttpError(400, 'expired', 'The activation code is invalid or expired. Ask your school for a new code.');
+      if (Number(data.attempts || 0) >= 5) throw new HttpError(429, 'rate_limited', 'Too many activation attempts. Ask your school for a new code.');
+      if (data.codeHash !== codeHash) {
+        tx.update(ref, { attempts: admin.firestore.FieldValue.increment(1) });
+        throw new HttpError(400, 'invalid', 'The activation code is incorrect.');
+      }
+      tx.update(ref, { usedAt: admin.firestore.FieldValue.serverTimestamp(), codeHash: null });
+      return true;
+    });
+    if (!txResult) throw new HttpError(400, 'invalid', 'Activation could not be completed.');
+    const recordId = student.docId;
+    const uid = 'stu_' + crypto.createHash('sha256').update(school.id + ':' + recordId).digest('hex').slice(0, 48);
+    const email = uid + '@students.teachmate.invalid';
+    try {
+      await admin.auth().updateUser(uid, { email, password, displayName: String(student.data.name || student.data.fullName || 'Student').slice(0, 100), disabled: false, emailVerified: true });
+    } catch (error) {
+      if (error.code !== 'auth/user-not-found') throw error;
+      await admin.auth().createUser({ uid, email, password, displayName: String(student.data.name || student.data.fullName || 'Student').slice(0, 100), disabled: false, emailVerified: true });
+    }
+    const loginId = student.officialId;
+    await studentCredentialsRef(school.id, recordId).set({
+      studentId: recordId, officialStudentId: loginId, loginId, schoolId: school.id, uid, email,
+      activatedAt: admin.firestore.FieldValue.serverTimestamp()
+    });
+    const identity = {
+      role: 'student', schoolId: school.id, studentId: recordId, officialStudentId: loginId,
+      classId, name: String(student.data.name || student.data.fullName || 'Student').slice(0, 100),
+      className: String(student.data.className || classId).slice(0, 100),
+      schoolName: String(school.data().name || '').slice(0, 120)
+    };
+    await db().doc('users/' + uid).set({ ...identity, uid, accountStatus: 'active', createdBy: 'homework-student-activation', updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+    const customToken = await admin.auth().createCustomToken(uid, identity);
+    res.set('Cache-Control', 'no-store');
+    res.json({ activated: true, customToken, identity });
+  }));
 
   // ── Student credential issuance ───────────────────────────────────────────
   // Firebase Authentication stores/verifies student passwords. Firestore only
