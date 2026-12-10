@@ -53,7 +53,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const t = now();
     const recent = (log.get(uid) || []).filter((x) => t - x < 60000);
     recent.push(t); log.set(uid, recent);
-    return recent.length > 60;
+    return recent.length > 120;
   };
   const limitedLogin = (key) => {
     const t = now();
