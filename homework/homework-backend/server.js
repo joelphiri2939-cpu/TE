@@ -284,6 +284,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (submissionSnap.exists) throw new HttpError(409, 'closed', 'This homework has already been handed in.');
       const assignment = aSnap.data();
       if (assignment.status !== 'published') throw new HttpError(409, 'closed', 'This homework is no longer accepting saved changes.');
+      const due = Date.parse(assignment.dueAt || '');
+      if (Number.isFinite(due) && now() > due && !assignment.allowLate) throw new HttpError(409, 'expired', 'The deadline has passed and late work is not allowed.');
       if (Number(assignmentRevision) !== Number(assignment.revision || 0)) throw new HttpError(409, 'conflict', 'This homework changed. Reload it before saving.');
       const currentRevision = dSnap.exists ? Number(dSnap.data().revision || 0) : 0;
       if (Number(baseRevision || 0) !== currentRevision) throw new HttpError(409, 'conflict', 'Your answers changed on another device.');
