@@ -148,16 +148,20 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await ref.get();
     if (!snap.exists) throw new HttpError(404, 'not_found', 'That student does not exist in this school.');
     const student = snap.data();
+    const loginId = String(student.studentId || studentId).trim();
+    if (!/^[A-Za-z0-9_-]{2,64}$/.test(loginId)) throw bad('The student record has an invalid Student ID. Correct it before enabling homework login.');
+    const duplicate = await db().collection(`schools/${u.schoolId}/studentHomeworkCredentials`).where('loginId', '==', loginId).limit(2).get();
+    if (duplicate.docs.some((d) => d.id !== studentId)) throw new HttpError(409, 'conflict', 'Another student in this school already uses that Student ID.');
     const classId = String(student.classId || student.class || '');
     if (!classId) throw bad('This student must be assigned to a class before login can be enabled.');
     if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(409, 'conflict', 'Login cannot be enabled for an inactive student.');
     const salt = crypto.randomBytes(16).toString('hex');
     const hash = (await new Promise((resolve, reject) => crypto.scrypt(password, salt, 64, (err, key) => err ? reject(err) : resolve(key)))).toString('hex');
     await studentCredentialsRef(u.schoolId, studentId).set({
-      studentId, schoolId: u.schoolId, salt, hash, algorithm: 'scrypt',
+      studentId, loginId, schoolId: u.schoolId, salt, hash, algorithm: 'scrypt',
       updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: u.uid
     });
-    res.json({ configured: true, studentLoginId: studentId });
+    res.json({ configured: true, studentLoginId: loginId });
   }));
 
   // Exchange school code + student ID + password for a Firebase custom token.
@@ -165,8 +169,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   app.post('/homework/student-auth/login', wrap(async (req, res) => {
     const { schoolCode, studentLoginId, password } = req.body || {};
     const code = String(schoolCode || '').trim().toUpperCase();
-    const studentId = String(studentLoginId || '').trim();
-    const loginKey = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + studentId;
+    const loginId = String(studentLoginId || '').trim();
+    const loginKey = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + loginId;
     if (limitedLogin(loginKey)) throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Wait a minute and try again.');
     if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
       throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
@@ -175,9 +179,12 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (schoolSnap.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const schoolDoc = schoolSnap.docs[0];
     const schoolId = schoolDoc.id;
+    const credentialMatches = await db().collection(`schools/${schoolId}/studentHomeworkCredentials`).where('loginId', '==', loginId).limit(1).get();
+    if (credentialMatches.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const credentialSnap = credentialMatches.docs[0];
+    const studentId = credentialSnap.id;
     const studentSnap = await studentRef(schoolId, studentId).get();
-    const credentialSnap = await studentCredentialsRef(schoolId, studentId).get();
-    if (!studentSnap.exists || !credentialSnap.exists) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    if (!studentSnap.exists) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const student = studentSnap.data();
     const credential = credentialSnap.data();
     if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
