@@ -78,7 +78,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const profileSnap = await db().doc(`users/${decoded.uid}`).get();
       if (!profileSnap.exists) throw new HttpError(403, 'forbidden', 'No school profile for this account.');
       const p = profileSnap.data();
-      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), classId: String(p.classId || '') };
+      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), officialStudentId: String(p.officialStudentId || ''), classId: String(p.classId || '') };
       if (!req.user.schoolId) throw new HttpError(403, 'forbidden', 'This account is not linked to a school.');
       next();
     } catch (e) { next(e); }
@@ -134,6 +134,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await studentRef(u.schoolId, u.studentId).get();
     if (!snap.exists) throw new HttpError(403, 'forbidden', 'The student record is no longer active.');
     const student = snap.data();
+    const canonicalStudentId = String(student.studentId || snap.id).trim();
+    if (u.officialStudentId && canonicalStudentId !== u.officialStudentId) throw new HttpError(403, 'forbidden', 'The Student ID on this account no longer matches the school record. Ask the school to review your account.');
     const classId = String(student.classId || student.class || '');
     if (!classId || classKey(classId) !== classKey(u.classId)) throw new HttpError(403, 'forbidden', 'The student class assignment has changed. Ask your school to update your account.');
     if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(403, 'forbidden', 'This student account is not active.');
@@ -347,9 +349,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     }
     const apiKey = process.env.FIREBASE_WEB_API_KEY;
     if (!apiKey) throw new HttpError(503, 'not_configured', 'Student sign-in is not configured on the homework service yet.');
-    const schoolSnap = await db().collection('schools').where('schoolCode', '==', code).limit(1).get();
-    if (schoolSnap.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
-    const schoolDoc = schoolSnap.docs[0];
+    const schoolDoc = await schoolByCode(code);
+    if (!schoolDoc) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const schoolId = schoolDoc.id;
     const credentialMatches = await db().collection(`schools/${schoolId}/studentHomeworkCredentials`).where('loginId', '==', loginId).limit(1).get();
     if (credentialMatches.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
@@ -363,7 +364,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const studentSnap = await studentRef(schoolId, studentId).get();
     if (!studentSnap.exists) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     const student = studentSnap.data();
-    if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    if (!studentIsActive(student) || String(student.studentId || studentId).trim() !== loginId) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
 
     let verification;
     try {
@@ -381,7 +382,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const classId = String(student.classId || student.class || '');
     if (!classId) throw new HttpError(403, 'forbidden', 'This student has not been assigned to a class.');
     const identity = {
-      role: 'student', schoolId, studentId, classId,
+      role: 'student', schoolId, studentId, officialStudentId: loginId, classId,
       name: String(student.name || student.fullName || 'Student').slice(0, 100),
       className: String(student.className || classId).slice(0, 100),
       schoolName: String(schoolDoc.data().name || '').slice(0, 120)
