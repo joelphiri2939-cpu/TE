@@ -86,7 +86,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
 
   // Role checks are based on the trusted users/{uid} profile, never request body fields.
   const isTeacher = (u) => u.role.toLowerCase() === 'teacher' && u.accountStatus === 'active';
-  const isLeader = (u) => u.role.toLowerCase() === 'headteacher' || (u.role.toLowerCase() === 'admin' && u.accountStatus === 'active');
+  const isLeader = (u) => (u.role.toLowerCase() === 'headteacher' || u.role.toLowerCase() === 'admin') && u.accountStatus === 'active';
   const isStudent = (u) => u.role.toLowerCase() === 'student' && u.accountStatus === 'active' && !!u.studentId && !!u.classId;
   const requirePublisher = (u) => { if (!isTeacher(u)) throw new HttpError(403, 'forbidden', 'Only active teachers can publish assignments.'); };
   const requireLeader = (u) => { if (!isLeader(u)) throw new HttpError(403, 'forbidden', 'Only an authorized school leader can manage student login credentials.'); };
@@ -176,7 +176,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   // ── Public school and canonical Student ID verification ──────────────────
   app.post('/homework/schools/verify', wrap(async (req, res) => {
     const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
-    const key = 'school-verify:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code;
+    const key = 'public-verify-ip:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
     if (limitedLogin(key)) throw new HttpError(429, 'rate_limited', 'Too many verification attempts. Wait a minute and try again.');
     if (!/^[A-Z0-9-]{3,24}$/.test(code)) throw bad('Enter a valid school code.');
     const school = await schoolByCode(code);
@@ -188,7 +188,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   app.post('/homework/students/verify', wrap(async (req, res) => {
     const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
     const suppliedId = String((req.body || {}).studentId || '').trim();
-    const key = 'student-verify:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + suppliedId;
+    const key = 'public-verify-ip:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
     if (limitedLogin(key)) throw new HttpError(429, 'rate_limited', 'Too many verification attempts. Wait a minute and try again.');
     if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9._-]{2,64}$/.test(suppliedId)) throw bad('Enter the school code and Student ID issued by the school.');
     const school = await schoolByCode(code);
@@ -232,7 +232,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const suppliedId = String(body.studentId || '').trim();
     const activationCode = String(body.activationCode || '').trim().toUpperCase();
     const password = body.password;
-    const attemptKey = 'activate:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + schoolCode + ':' + suppliedId;
+    const attemptKey = 'activation-ip:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
     if (limitedLogin(attemptKey)) throw new HttpError(429, 'rate_limited', 'Too many activation attempts. Wait a minute and try again.');
     if (!/^[A-Z0-9-]{3,24}$/.test(schoolCode) || !/^[A-Za-z0-9._-]{2,64}$/.test(suppliedId) || !/^[A-Z0-9_-]{10,40}$/.test(activationCode) || typeof password !== 'string' || password.length < 8 || password.length > 100) {
       throw new HttpError(400, 'invalid', 'Check the details and use a password between 8 and 100 characters.');
@@ -342,8 +342,9 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const { schoolCode, studentLoginId, password } = req.body || {};
     const code = String(schoolCode || '').trim().toUpperCase();
     const loginId = String(studentLoginId || '').trim();
-    const loginKey = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown') + ':' + code + ':' + loginId;
-    if (limitedLogin(loginKey)) throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Wait a minute and try again.');
+    const clientIp = String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
+    const loginKey = 'login-account:' + clientIp + ':' + code + ':' + loginId;
+    if (limitedLogin('login-ip:' + clientIp) || limitedLogin(loginKey)) throw new HttpError(429, 'rate_limited', 'Too many sign-in attempts. Wait a minute and try again.');
     if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9._-]{2,64}$/.test(loginId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
       throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
     }
