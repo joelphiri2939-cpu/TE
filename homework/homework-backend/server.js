@@ -208,7 +208,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const page = docs.slice(0, pageSize);
     res.json({
       items: page.map((d) => ({ ...d.data(), id: d.id })),
-      next: hasMore && page.length ? page[page.length - 1].id : null
+      next: hasMore && snap.docs.length ? snap.docs[Math.min(pageSize, snap.docs.length) - 1].id : null
     });
   }));
 
@@ -417,6 +417,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   // ── 6. issue download URLs for files of a published assignment ─────────────
   app.post('/homework/resources/sign', requireUser, wrap(async (req, res) => {
     const u = req.user;
+    if (isStudent(u)) await verifyStudentRecord(u);
     const { assignmentId, resourceIds } = req.body || {};
     ids(assignmentId);
     if (!Array.isArray(resourceIds) || !resourceIds.length || resourceIds.length > LIMITS.signDownloads) throw bad('Ask for between 1 and ' + LIMITS.signDownloads + ' files.');
