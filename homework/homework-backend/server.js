@@ -212,6 +212,11 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!studentIsActive(student) || !String(student.classId || student.class || '').trim()) throw new HttpError(409, 'conflict', 'The student must be active and assigned to a class before activation.');
     const officialId = String(student.studentId || snap.id).trim();
     if (!/^[A-Za-z0-9._-]{2,64}$/.test(officialId)) throw bad('The student record does not contain a valid Student ID.');
+    const duplicateIds = await db().collection(`schools/${u.schoolId}/students`).where('studentId', '==', officialId).limit(2).get();
+    if (duplicateIds.size > 1) throw new HttpError(409, 'conflict', 'This Student ID is duplicated in the school records. Correct the student records before activation.');
+    const existingLogin = await db().collection(`schools/${u.schoolId}/studentHomeworkCredentials`).where('loginId', '==', officialId).limit(2).get();
+    if (existingLogin.docs.some(d => d.id !== recordId)) throw new HttpError(409, 'conflict', 'This Student ID is already linked to another homework account.');
+
     const uid = 'stu_' + crypto.createHash('sha256').update(u.schoolId + ':' + recordId).digest('hex').slice(0, 48);
     const codeValue = crypto.randomBytes(9).toString('base64url').toUpperCase();
     const codeHash = crypto.createHash('sha256').update(codeValue).digest('hex');
