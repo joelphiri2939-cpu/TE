@@ -312,7 +312,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.assignmentId).get();
     if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().submissionId !== req.params.submissionId) return res.json({ submission: null });
     const x = snap.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
-    res.json({ submission: { assignmentId: x.assignmentId, submissionId: snap.id, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null } });
+    res.json({ submission: { assignmentId: x.assignmentId, submissionId: x.submissionId, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null } });
   }));
 
   app.post('/homework/submissions', requireUser, wrap(async (req, res) => {
