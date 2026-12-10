@@ -276,9 +276,11 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answer draft is invalid or too large.');
     const aRef = assignmentDoc(u.schoolId, req.params.assignmentId);
     const dRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId);
+    const submissionRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.assignmentId);
     const outcome = await db().runTransaction(async (tx) => {
-      const aSnap = await tx.get(aRef); const dSnap = await tx.get(dRef);
+      const aSnap = await tx.get(aRef); const dSnap = await tx.get(dRef); const submissionSnap = await tx.get(submissionRef);
       if (!aSnap.exists || !canReadAssignment(u, aSnap.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+      if (submissionSnap.exists) throw new HttpError(409, 'closed', 'This homework has already been handed in.');
       const assignment = aSnap.data();
       if (assignment.status !== 'published') throw new HttpError(409, 'closed', 'This homework is no longer accepting saved changes.');
       if (Number(assignmentRevision) !== Number(assignment.revision || 0)) throw new HttpError(409, 'conflict', 'This homework changed. Reload it before saving.');
@@ -301,14 +303,14 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await db().collection(studentSubcollection(u, 'homeworkSubmissions')).orderBy('receivedAt', 'desc').limit(100).get();
     res.json({ submissions: snap.docs.map((d) => {
       const x = d.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
-      return { assignmentId: x.assignmentId, submissionId: d.id, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null };
+      return { assignmentId: x.assignmentId, submissionId: x.submissionId, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null };
     }) });
   }));
 
   app.get('/homework/submissions/:assignmentId/:submissionId', requireUser, wrap(async (req, res) => {
     const u = req.user; await verifyStudentRecord(u); ids(req.params.assignmentId, req.params.submissionId);
-    const snap = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.submissionId).get();
-    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId) return res.json({ submission: null });
+    const snap = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.assignmentId).get();
+    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().submissionId !== req.params.submissionId) return res.json({ submission: null });
     const x = snap.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
     res.json({ submission: { assignmentId: x.assignmentId, submissionId: snap.id, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null } });
   }));
@@ -319,12 +321,18 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     ids(assignmentId, submissionId);
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answers are invalid or too large.');
     const aRef = assignmentDoc(u.schoolId, assignmentId);
-    const sRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + submissionId);
+    // One accepted submission per student per assignment. The assignment ID is
+    // the document key; submissionId makes retries idempotent and prevents a
+    // second client-generated ID from creating a second accepted attempt.
+    const sRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId);
+    const draftRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + assignmentId);
     const receipt = await db().runTransaction(async (tx) => {
       const aSnap = await tx.get(aRef); const sSnap = await tx.get(sRef);
       if (sSnap.exists) {
         const existing = sSnap.data();
-        if (existing.assignmentId !== assignmentId || existing.studentId !== u.studentId) throw new HttpError(409, 'conflict', 'This submission reference has already been used.');
+        if (existing.assignmentId !== assignmentId || existing.studentId !== u.studentId || existing.submissionId !== submissionId) {
+          throw new HttpError(409, 'conflict', 'This homework has already been handed in.');
+        }
         const receivedAt = existing.receivedAt && existing.receivedAt.toDate ? existing.receivedAt.toDate().toISOString() : null;
         return { assignmentId, submissionId, status: existing.status || 'submitted', receivedAt, late: !!existing.late };
       }
@@ -341,6 +349,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         assignmentRevision: Number(assignmentRevision) || 0, answers,
         status: 'submitted', late, receivedAt, receivedAtMs: now()
       });
+      tx.delete(draftRef);
       return { assignmentId, submissionId, status: 'submitted', receivedAt: new Date(now()).toISOString(), late };
     });
     res.status(201).json(receipt);
