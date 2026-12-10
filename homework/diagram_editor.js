@@ -211,6 +211,52 @@
     });
   }
 
+  /* ── Learner-facing description (used by data.js when publishing) ─────
+     Contains only what a learner may see: no teacher-only marks, no editor
+     ids, and no covers (covers are burned into the base image instead). */
+  function learnerDiagram(diagram) {
+    const d = normalize(diagram);
+    return {
+      schema: 1, imageId: d.imageId, width: d.width, height: d.height, rotation: d.rotation, crop: d.crop,
+      annotations: d.annotations.filter(function (a) { return !a.teacherOnly && a.type !== 'cover'; }).map(function (a, i) {
+        return { id: 'a' + (i + 1), type: a.type, pts: a.pts, color: a.color, width: a.width, size: a.size, text: a.text || '' };
+      })
+    };
+  }
+
+  // Cropped-out areas and covered labels must not travel inside the learner's image.
+  function needsRedaction(diagram) {
+    const d = normalize(diagram);
+    return !!d.crop || d.annotations.some(function (a) { return a.type === 'cover'; });
+  }
+
+  // Same picture, same proportions, with covers and cropped-out areas painted white.
+  function redactedBase(blob, diagram, maxSide) {
+    const d = normalize(diagram);
+    return loadImage(blob).then(function (img) {
+      const scale = Math.min(1, (maxSide || 3000) / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      const c = canvas.getContext('2d');
+      c.drawImage(img, 0, 0, canvas.width, canvas.height);
+      c.fillStyle = '#ffffff';
+      const W = canvas.width, H = canvas.height;
+      if (d.crop) {
+        const x = d.crop.x * W, y = d.crop.y * H, w = d.crop.w * W, h = d.crop.h * H;
+        c.fillRect(0, 0, W, y); c.fillRect(0, y + h, W, H - y - h);
+        c.fillRect(0, y, x, h); c.fillRect(x + w, y, W - x - w, h);
+      }
+      d.annotations.filter(function (a) { return a.type === 'cover'; }).forEach(function (a) {
+        c.fillRect(Math.min(a.pts[0][0], a.pts[1][0]) * W, Math.min(a.pts[0][1], a.pts[1][1]) * H, Math.abs(a.pts[1][0] - a.pts[0][0]) * W, Math.abs(a.pts[1][1] - a.pts[0][1]) * H);
+      });
+      const type = /^image\/(jpeg|webp)$/.test(blob.type) ? blob.type : 'image/png';
+      return new Promise(function (resolve, reject) {
+        canvas.toBlob(function (out) { if (out) resolve(out); else reject(new Error('Could not prepare the diagram image.')); }, type, 0.92);
+      });
+    });
+  }
+
   function create(React) {
     const h = React.createElement;
     const useState = React.useState, useEffect = React.useEffect, useRef = React.useRef;
@@ -596,6 +642,9 @@
     normalize: normalize,
     nextLetter: nextLetter,
     loadImage: loadImage,
-    renderFlattened: renderFlattened
+    renderFlattened: renderFlattened,
+    learnerDiagram: learnerDiagram,
+    needsRedaction: needsRedaction,
+    redactedBase: redactedBase
   });
 })(window);
