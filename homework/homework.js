@@ -4,6 +4,7 @@
  *
  * React-powered Homework feature entry point.
  * Uses the React 18, ReactDOM and HTM libraries already loaded by TeachMate.
+ * Published assignments come from homework/data.js; drafts from authoring.js.
  * Firebase is injected by the host application; this module never creates a
  * second Firebase app or assumes client-side data is authorized.
  */
@@ -11,7 +12,7 @@
   'use strict';
 
   const MODULE_NAME = 'TeachMateHomework';
-  const MODULE_VERSION = '1.2.0';
+  const MODULE_VERSION = '1.3.0';
   const ERROR_PREFIX = '[TeachMate Homework]';
 
   if (!global || !global.document) {
@@ -148,33 +149,81 @@
       if (!authoringModule || typeof authoringModule.createComponent !== 'function') {
         throw createModuleError('The assignment authoring component did not load.');
       }
+
+      // Published-assignment data layer (Firestore records + object storage through Render).
+      const dataModule = global.TeachMateHomeworkData;
+      let data = null;
+      let dataProblem = '';
+      if (dataModule && typeof dataModule.initialize === 'function') {
+        try {
+          dataModule.initialize({
+            services: config.services,
+            getContext: getContext,
+            backendUrl: config.services.backendUrl || '',
+            onError: function (error, operation) { reportError(error, operation); }
+          });
+          data = dataModule;
+        } catch (error) {
+          dataProblem = error && error.message ? error.message : 'Published assignments are unavailable.';
+        }
+      } else {
+        dataProblem = 'Published assignments are unavailable right now.';
+      }
+
       const Authoring = authoringModule.createComponent(React, htm.bind(h), {
         context: getContext(),
         schoolName: config.services.schoolName || '',
-        onSaved: function () { console.info(ERROR_PREFIX + ' Assignment draft saved locally.'); }
+        publisher: data ? {
+          available: function () { return data.canPublish(); },
+          publish: function (draft, blobs, options) {
+            return data.publishAssignment(draft, { blobs: blobs, onProgress: options && options.onProgress });
+          }
+        } : null,
+        onSaved: function () { /* the studio shows its own saved state */ }
       });
 
       function Icon(props) {
         const paths = {
-          book: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20 M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
           plus: 'M12 5v14 M5 12h14',
           clipboard: 'M9 5H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 5a3 3 0 0 1 6 0v2H9z',
-          clock: 'M12 8v4l3 2 M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0z',
           check: 'M20 6 9 17l-5-5',
           file: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M8 13h8 M8 17h8',
           search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z M21 21l-4.35-4.35',
-          arrow: 'M5 12h14 M12 5l7 7-7 7',
-          spark: 'm12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z'
+          arrow: 'M5 12h14 M12 5l7 7-7 7'
         };
-        return html`<svg width=${props.size || 19} height=${props.size || 19} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[props.name] || paths.file}/></svg>`;
+        return html`<svg width=${props.size || 19} height=${props.size || 19} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d=${paths[props.name] || paths.file}/></svg>`;
       }
 
       function EmptyState(props) {
         return html`<div className="tmh-empty">
-          <div className="tmh-empty-icon"><${Icon} name=${props.icon || 'file'} size=${23}/></div>
+          <div className="tmh-empty-icon"><${Icon} name=${props.icon || 'file'} size=${22}/></div>
           <strong>${props.title}</strong>
           <p>${props.description}</p>
-          ${props.action ? html`<button type="button" className="tmh-btn tmh-btn-primary tmh-btn-sm" onClick=${props.action.onClick}>${props.action.label}</button>` : null}
+          ${props.action ? html`<button type="button" className="tmh-btn tmh-btn-primary" onClick=${props.action.onClick}>${props.action.label}</button>` : null}
+        </div>`;
+      }
+
+      const dateText = function (value) {
+        const t = new Date(value);
+        return Number.isFinite(t.getTime()) ? t.toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Not set';
+      };
+      const plural = function (n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); };
+      const STATUS_LABEL = { published: 'Published', closed: 'Closed', archived: 'Archived' };
+
+      function DueDialog(props) {
+        const a = props.item;
+        const local = new Date(new Date(a.dueAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        const valueState = useState(local);
+        return html`<div className="tmh-dialog-back" onClick=${function (e) { if (e.target === e.currentTarget) props.onClose(); }}>
+          <div className="tmh-dialog" role="dialog" aria-modal="true" aria-label="Change due date">
+            <h2>Change due date</h2>
+            <p className="tmh-sub">${a.title}</p>
+            <input type="datetime-local" value=${valueState[0]} onChange=${function (e) { valueState[1](e.target.value); }} aria-label="New due date and time"/>
+            <div className="tmh-actions">
+              <button type="button" className="tmh-btn tmh-btn-primary" disabled=${!valueState[0]} onClick=${function () { props.onSave(a, valueState[0]); }}>Save</button>
+              <button type="button" className="tmh-btn tmh-btn-light" onClick=${props.onClose}>Cancel</button>
+            </div>
+          </div>
         </div>`;
       }
 
@@ -183,54 +232,67 @@
         const activeTab = tabState[0], setActiveTab = tabState[1];
         const searchState = useState('');
         const search = searchState[0], setSearch = searchState[1];
-        const noticeState = useState('');
+        const filterState = useState('all');
+        const statusFilter = filterState[0], setStatusFilter = filterState[1];
+        const noticeState = useState(null);
         const notice = noticeState[0], setNotice = noticeState[1];
         const draftsState = useState([]);
         const drafts = draftsState[0], setDrafts = draftsState[1];
-        const loadingDraftsState = useState(false);
-        const loadingDrafts = loadingDraftsState[0], setLoadingDrafts = loadingDraftsState[1];
+        const assignState = useState({ items: [], loading: false, error: '', loaded: false });
+        const assignments = assignState[0], setAssignments = assignState[1];
         const draftErrorState = useState('');
         const draftError = draftErrorState[0], setDraftError = draftErrorState[1];
-        const editingDraftState = useState(null);
-        const editingDraft = editingDraftState[0], setEditingDraft = editingDraftState[1];
+        const editingState = useState(null);
+        const editingDraft = editingState[0], setEditingDraft = editingState[1];
+        const dueState = useState(null);
+        const dueDialog = dueState[0], setDueDialog = dueState[1];
+        const busyState = useState('');
+        const busyId = busyState[0], setBusyId = busyState[1];
+        const reloadState = useState(0);
+        const reloadKey = reloadState[0], setReloadKey = reloadState[1];
 
         useEffect(function () {
-          if (activeTab !== 'drafts') return;
+          if (activeTab === 'authoring') return;
           let active = true;
-          setLoadingDrafts(true);
-          setDraftError('');
           const current = getContext();
+          setDraftError('');
           authoringModule.listDrafts(current.schoolId, current.teacherId).then(function (items) {
             if (active) setDrafts(items);
           }).catch(function (error) {
             if (active) setDraftError(error && error.message ? error.message : 'Could not load saved drafts.');
-          }).finally(function () {
-            if (active) setLoadingDrafts(false);
           });
+          if (data) {
+            setAssignments(function (a) { return Object.assign({}, a, { loading: true, error: '' }); });
+            data.getAssignments({ scope: 'mine' }).then(function (items) {
+              if (active) setAssignments({ items: items, loading: false, error: '', loaded: true });
+            }).catch(function (error) {
+              if (active) setAssignments(function (a) { return Object.assign({}, a, { loading: false, error: error && error.message ? error.message : 'Could not load assignments.' }); });
+            });
+          }
           return function () { active = false; };
-        }, [activeTab]);
+        }, [activeTab, reloadKey]);
 
         const tabs = [
           { id: 'overview', label: 'Overview' },
-          { id: 'assignments', label: 'All assignments' },
+          { id: 'assignments', label: 'Assignments' },
           { id: 'drafts', label: 'Drafts' },
           { id: 'submissions', label: 'Submissions' }
         ];
 
         function openAuthoring(draft) {
-          setEditingDraft(draft || null);
+          setEditingDraft(draft && draft.schemaVersion ? draft : null);
           setActiveTab('authoring');
-          setNotice('');
+          setNotice(null);
         }
-
         function leaveAuthoring() {
           const destination = editingDraft ? 'drafts' : 'overview';
           setEditingDraft(null);
           setActiveTab(destination);
         }
+        function selectTab(id) { setActiveTab(id); setNotice(null); }
 
         function deleteSavedDraft(draft) {
-          if (!global.confirm('Delete this saved assignment draft? This cannot be undone.')) return;
+          if (!global.confirm('Delete this saved draft from this device? This cannot be undone.')) return;
           const current = getContext();
           authoringModule.removeDraft(draft.id, current.schoolId, current.teacherId).then(function () {
             setDrafts(function (items) { return items.filter(function (item) { return item.id !== draft.id; }); });
@@ -239,87 +301,141 @@
           });
         }
 
-        function handleDraftSaved(draft) {
-          setEditingDraft(draft);
-          setDrafts(function (items) {
-            return [draft].concat(items.filter(function (item) { return item.id !== draft.id; }));
-          });
+        function run(item, success, work) {
+          setBusyId(item.id);
+          setNotice(null);
+          work().then(function (result) {
+            setNotice({ kind: 'success', text: typeof success === 'function' ? success(result) : success });
+          }).catch(function (error) {
+            setNotice({ kind: 'error', text: error && error.message ? error.message : 'That did not work.' });
+          }).then(function () { setBusyId(''); setReloadKey(function (n) { return n + 1; }); });
+        }
+        const move = function (item, status, text) { run(item, text, function () { return data.changeAssignmentStatus(item.id, status, { expectedRevision: item.revision }); }); };
+        function remove(item) {
+          if (!global.confirm('Delete "' + item.title + '" for good? Learners will no longer see it.')) return;
+          run(item, function (r) { return r.filesRemoved ? 'Assignment deleted.' : 'Assignment deleted. Its files will be cleared later.'; }, function () { return data.deleteAssignment(item.id); });
+        }
+        function saveDue(item, value) {
+          run(item, 'Due date updated.', function () { return data.updateAssignment(item.id, { dueAt: value }, { expectedRevision: item.revision }); });
+          setDueDialog(null);
         }
 
-        function selectTab(id) {
-          setActiveTab(id);
-          setNotice('');
-        }
+        const draftById = {};
+        drafts.forEach(function (d) { draftById[d.id] = d; });
+        const items = assignments.items;
+        const soon = items.filter(function (a) { const t = new Date(a.dueAt).getTime(); return a.status === 'published' && t > Date.now() && t < Date.now() + 7 * 864e5; }).length;
+        const count = function (status) { return items.filter(function (a) { return a.status === status; }).length; };
 
-        const title = activeTab === 'authoring' ? 'Create an assignment' :
-          activeTab === 'assignments' ? 'All assignments' :
-          activeTab === 'drafts' ? 'Draft assignments' :
-          activeTab === 'submissions' ? 'Student submissions' : 'Homework overview';
-
-        return html`<div className="tmh-page">
-          <header className="tmh-page-header">
-            <div className="tmh-heading-copy">
-              <div className="tmh-eyebrow"><${Icon} name="book" size=${14}/> TEACHING & LEARNING</div>
-              <h1 className="tmh-page-title">Homework Management</h1>
-              <p className="tmh-page-subtitle">Create meaningful assignments, keep track of learner work and manage marking in one place.</p>
+        function AssignmentCard(props) {
+          const a = props.item;
+          const local = draftById[a.id];
+          const busy = busyId === a.id;
+          const button = function (label, onClick, variant) {
+            return html`<button type="button" className=${'tmh-btn tmh-btn-sm tmh-btn-' + (variant || 'light')} disabled=${busy} onClick=${onClick}>${label}</button>`;
+          };
+          return html`<article className="tmh-row" key=${a.id}>
+            <div className="tmh-row-main">
+              <div className="tmh-row-title"><strong>${a.title}</strong><span className=${'tmh-chip tmh-chip-' + a.status}>${STATUS_LABEL[a.status] || a.status}</span></div>
+              <div className="tmh-row-meta">${[a.className, a.subject].filter(Boolean).join(' · ')} · ${plural(a.questionCount || 0, 'question')} · ${a.totalMarks} marks · Due ${dateText(a.dueAt)}</div>
+              ${local || a.status === 'archived' ? null : html`<div className="tmh-row-meta">To change the questions, open this assignment on the device that published it.</div>`}
             </div>
-            ${activeTab !== 'authoring' ? html`<div className="tmh-header-actions">
-              <button type="button" className="tmh-btn tmh-btn-primary" onClick=${function(){openAuthoring(null);}}>
-                <${Icon} name="plus" size=${16}/> Create assignment
-              </button>
-            </div>` : null}
+            <div className="tmh-row-actions">
+              ${local && a.status !== 'archived' ? button('Edit', function () { openAuthoring(local); }, 'dark') : null}
+              ${a.status !== 'archived' ? button('Due date', function () { setDueDialog(a); }) : null}
+              ${a.status === 'published' ? button('Close', function () { move(a, 'closed', 'Closed. Learners can no longer submit.'); }) : null}
+              ${a.status === 'closed' ? button('Reopen', function () { move(a, 'published', 'Reopened.'); }) : null}
+              ${a.status !== 'archived' ? button('Archive', function () { move(a, 'archived', 'Archived.'); }) : button('Restore', function () { move(a, 'closed', 'Restored as closed.'); })}
+              ${a.status !== 'published' ? button('Delete', function () { remove(a); }, 'danger') : null}
+            </div>
+          </article>`;
+        }
+
+        const assignmentsBody = function (list, emptyText) {
+          if (!data) return html`<${EmptyState} icon="clipboard" title="Published assignments are unavailable" description=${dataProblem} />`;
+          if (assignments.error && !assignments.loaded) return html`<div className="tmh-notice tmh-notice-error" role="alert">${assignments.error}</div>`;
+          if (assignments.loading && !assignments.loaded) return html`<div className="tmh-loading">Loading your assignments…</div>`;
+          if (!list.length) return html`<${EmptyState} icon="clipboard" title="No assignments here" description=${emptyText} action=${{ label: 'Create assignment', onClick: function () { openAuthoring(null); } }}/>`;
+          return html`<div className="tmh-list">${list.map(function (a) { return html`<${AssignmentCard} key=${a.id} item=${a}/>`; })}</div>`;
+        };
+        const draftCard = function (draft) {
+          const marks = (draft.questions || []).reduce(function (sum, q) { return sum + (Number(q.marks) || 0); }, 0);
+          return html`<article className="tmh-row" key=${draft.id}>
+            <div className="tmh-row-main">
+              <div className="tmh-row-title"><strong>${draft.title || 'Untitled assignment'}</strong>
+                ${draft.complete === false ? html`<span className="tmh-chip tmh-chip-incomplete">Unfinished</span>` : null}
+                ${draft.publication ? html`<span className="tmh-chip tmh-chip-published">Published</span>` : html`<span className="tmh-chip tmh-chip-draft">Draft</span>`}</div>
+              <div className="tmh-row-meta">${[draft.className, draft.subject].filter(Boolean).join(' · ') || 'Class and subject not set'} · ${plural((draft.questions || []).length, 'question')} · ${marks} marks · Saved ${dateText(draft.updatedAt)}</div>
+            </div>
+            <div className="tmh-row-actions">
+              <button type="button" className="tmh-btn tmh-btn-sm tmh-btn-dark" onClick=${function () { openAuthoring(draft); }}>Continue editing</button>
+              <button type="button" className="tmh-btn tmh-btn-sm tmh-btn-danger" onClick=${function () { deleteSavedDraft(draft); }}>Delete</button>
+            </div>
+          </article>`;
+        };
+
+        let body;
+        if (activeTab === 'overview') {
+          body = html`<div>
+            <div className="tmh-stats">
+              <div className="tmh-stat tmh-stat-lime"><span>Published</span><strong>${count('published')}</strong></div>
+              <div className="tmh-stat"><span>Drafts</span><strong>${drafts.length}</strong></div>
+              <div className="tmh-stat tmh-stat-ink"><span>Due in 7 days</span><strong>${soon}</strong></div>
+              <div className="tmh-stat"><span>Closed</span><strong>${count('closed')}</strong></div>
+            </div>
+            <div className="tmh-grid">
+              <section className="tmh-panel">
+                <div className="tmh-panel-head"><h2>Recent assignments</h2><button type="button" className="tmh-link" onClick=${function () { selectTab('assignments'); }}>View all <${Icon} name="arrow" size=${13}/></button></div>
+                ${assignmentsBody(items.slice(0, 4), 'Create and publish an assignment to see it here.')}
+              </section>
+              <section className="tmh-panel">
+                <div className="tmh-panel-head"><h2>Continue a draft</h2><button type="button" className="tmh-link" onClick=${function () { selectTab('drafts'); }}>All drafts <${Icon} name="arrow" size=${13}/></button></div>
+                ${drafts.length ? html`<div className="tmh-list">${drafts.slice(0, 3).map(draftCard)}</div>` : html`<${EmptyState} icon="file" title="No saved drafts" description="Drafts save automatically on this device while you work." action=${{ label: 'Create assignment', onClick: function () { openAuthoring(null); } }}/>`}
+              </section>
+            </div>
+          </div>`;
+        } else if (activeTab === 'authoring') {
+          body = html`<${Authoring} initialDraft=${editingDraft} onBack=${leaveAuthoring} onSaved=${function (draft) { setEditingDraft(draft); }}/>`;
+        } else if (activeTab === 'assignments') {
+          const q = search.trim().toLowerCase();
+          const shown = items.filter(function (a) {
+            return (statusFilter === 'all' || a.status === statusFilter) &&
+              (!q || [a.title, a.subject, a.className, a.topic].join(' ').toLowerCase().indexOf(q) >= 0);
+          });
+          body = html`<section className="tmh-panel">
+            <div className="tmh-toolbar">
+              <div className="tmh-search"><span className="tmh-search-icon"><${Icon} name="search" size=${16}/></span><input type="search" value=${search} onChange=${function (e) { setSearch(e.target.value); }} placeholder="Search assignments" aria-label="Search assignments"/></div>
+              <div className="tmh-filters" role="group" aria-label="Filter by status">
+                ${['all', 'published', 'closed', 'archived'].map(function (f) {
+                  return html`<button key=${f} type="button" aria-pressed=${statusFilter === f} className=${'tmh-filter' + (statusFilter === f ? ' is-active' : '')} onClick=${function () { setStatusFilter(f); }}>${f === 'all' ? 'All' : STATUS_LABEL[f]}</button>`;
+                })}
+              </div>
+            </div>
+            ${assignments.error && assignments.loaded ? html`<div className="tmh-notice tmh-notice-error" role="alert">${assignments.error} Showing what was loaded before.</div>` : null}
+            ${assignmentsBody(shown, q || statusFilter !== 'all' ? 'No assignments match your search.' : 'Published assignments will be listed here.')}
+          </section>`;
+        } else if (activeTab === 'drafts') {
+          body = html`<section className="tmh-panel">
+            <div className="tmh-panel-head"><h2>Saved drafts</h2></div>
+            ${draftError ? html`<div className="tmh-notice tmh-notice-error" role="alert">${draftError}</div>` : null}
+            ${drafts.length ? html`<div className="tmh-list">${drafts.map(draftCard)}</div>` : html`<${EmptyState} icon="file" title="No saved drafts" description="Drafts are kept on this device and save automatically." action=${{ label: 'Create assignment', onClick: function () { openAuthoring(null); } }}/>`}
+          </section>`;
+        } else {
+          body = html`<section className="tmh-panel"><${EmptyState} icon="check" title="No submissions yet" description="Learner submissions and marking will appear here once learners can receive assignments."/></section>`;
+        }
+
+        return html`<div className=${'tmh-page' + (activeTab === 'authoring' ? ' is-authoring' : '')}>
+          ${activeTab !== 'authoring' ? html`<header className="tmh-head">
+            <div><h1 className="tmh-title">Homework</h1><p className="tmh-sub">${config.services.schoolName || 'Create assignments, publish them and keep track of the work.'}</p></div>
+            <button type="button" className="tmh-btn tmh-btn-primary" onClick=${function () { openAuthoring(null); }}><${Icon} name="plus" size=${16}/> Create assignment</button>
           </header>
-
-
-
-          ${activeTab !== 'authoring' ? html`<nav className="tmh-tabs" aria-label="Homework sections">
-            ${tabs.map(function(tab) {
-              return html`<button key=${tab.id} type="button" className=${'tmh-tab' + (activeTab === tab.id ? ' is-active' : '')} aria-current=${activeTab === tab.id ? 'page' : undefined} onClick=${function(){selectTab(tab.id);}}>${tab.label}</button>`;
+          <nav className="tmh-tabs" aria-label="Homework sections">
+            ${tabs.map(function (tab) {
+              return html`<button key=${tab.id} type="button" className=${'tmh-tab' + (activeTab === tab.id ? ' is-active' : '')} aria-current=${activeTab === tab.id ? 'page' : undefined} onClick=${function () { selectTab(tab.id); }}>${tab.label}</button>`;
             })}
           </nav>` : null}
-
-          ${notice ? html`<div className="tmh-notice" role="status"><${Icon} name="spark" size=${17}/><span>${notice}</span></div>` : null}
-
-          ${activeTab === 'overview' ? html`
-            <div className="tmh-workspace">
-              <div className="tmh-main-column">
-                <section className="tmh-panel">
-                  <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Get started</h2><p className="tmh-panel-description">Your essential homework workflow.</p></div></div>
-                  <div className="tmh-workflow-grid">
-                    <button type="button" className="tmh-workflow-card" onClick=${openAuthoring}><span className="tmh-workflow-icon"><${Icon} name="plus" size=${19}/></span><strong>Create assignment</strong><span>Set instructions, questions and marks</span></button>
-                    <button type="button" className="tmh-workflow-card" onClick=${function(){selectTab('assignments');}}><span className="tmh-workflow-icon"><${Icon} name="clipboard" size=${19}/></span><strong>Manage assignments</strong><span>Review drafts and published work</span></button>
-                    <button type="button" className="tmh-workflow-card" onClick=${function(){selectTab('submissions');}}><span className="tmh-workflow-icon"><${Icon} name="check" size=${19}/></span><strong>Review submissions</strong><span>Follow learner work and marking</span></button>
-                  </div>
-                </section>
-                <section className="tmh-panel">
-                  <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Recent assignments</h2><p className="tmh-panel-description">Your latest homework activity will appear here.</p></div><button type="button" className="tmh-panel-link" onClick=${function(){selectTab('assignments');}}>View all <${Icon} name="arrow" size=${13}/></button></div>
-                  <EmptyState icon="clipboard" title="No recent assignments" description="Create an assignment to start building your homework library." action=${{label:'Start an assignment',onClick:openAuthoring}}/>
-                </section>
-              </div>
-              <aside className="tmh-side-column">
-                <section className="tmh-panel">
-                  <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">A good assignment starts here</h2><p className="tmh-panel-description">Build clear learning activities.</p></div></div>
-                  <p className="tmh-panel-description">Keep instructions clear, align each question with a learning objective, allocate marks carefully and set a realistic due date.</p>
-                </section>
-              </aside>
-            </div>`  : activeTab === 'authoring' ? html`<${Authoring} initialDraft=${editingDraft} onBack=${leaveAuthoring} onSaved=${handleDraftSaved}/>` : activeTab === 'drafts' ? html`
-              <section className="tmh-panel">
-                <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">Draft assignments</h2><p className="tmh-panel-description">Continue working on an assignment you have saved.</p></div></div>
-                ${draftError ? html`<div className="tmh-notice" role="alert">${draftError}</div>` : null}
-                ${loadingDrafts ? html`<div className="tmh-empty"><p>Loading your drafts…</p></div>` : drafts.length ? html`<div className="tma-saved-drafts">${drafts.map(function(draft){
-                  const marks = (draft.questions || []).reduce(function(sum,q){return sum + (Number(q.marks)||0);},0);
-                  return html`<article className="tma-saved-draft" key=${draft.id}>
-                    <div className="tma-saved-draft-copy"><strong>${draft.title || 'Untitled assignment'}</strong><span>${[draft.className,draft.subject].filter(Boolean).join(' · ') || 'Class and subject not set'}</span><small>${(draft.questions || []).length} question${(draft.questions || []).length===1?'':'s'} · ${marks} marks · Updated ${new Date(draft.updatedAt).toLocaleString()}</small></div>
-                    <div className="tma-saved-draft-actions"><button type="button" className="tmh-btn tmh-btn-primary tmh-btn-sm" onClick=${function(){openAuthoring(draft);}}>Continue editing</button><button type="button" className="tmh-btn tmh-btn-secondary tmh-btn-sm" onClick=${function(){deleteSavedDraft(draft);}}>Delete</button></div>
-                  </article>`;
-                })}</div>` : html`<${EmptyState} icon="file" title="No saved drafts" description="Your saved assignment drafts will appear here." action=${{label:'Create an assignment',onClick:function(){openAuthoring(null);}}}/>`}
-              </section>` : html`
-              <section className="tmh-panel">
-                <div className="tmh-panel-header"><div><h2 className="tmh-panel-title">${title}</h2><p className="tmh-panel-description">${activeTab === 'drafts' ? 'Assignments saved as drafts will be listed here.' : activeTab === 'submissions' ? 'Learner submissions and marking progress will be listed here.' : 'Search and manage your homework assignments.'}</p></div></div>
-                ${activeTab !== 'submissions' ? html`<div className="tmh-toolbar"><div className="tmh-search"><span className="tmh-search-icon"><${Icon} name="search" size=${16}/></span><input type="search" value=${search} onChange=${function(e){setSearch(e.target.value);}} placeholder="Search assignments..." aria-label="Search assignments"/></div></div>` : null}
-                <EmptyState icon=${activeTab === 'submissions' ? 'check' : 'clipboard'} title=${activeTab === 'submissions' ? 'No submissions available' : 'No assignments to display'} description=${activeTab === 'submissions' ? 'Learner responses will appear here when work is submitted.' : (search ? 'No assignments match your search.' : 'Your assignments will appear here.')}/>
-              </section>`}
-          <footer className="tmh-footer">TeachMate Homework <span>·</span> Feature workspace</footer>
+          ${notice ? html`<div className=${'tmh-notice tmh-notice-' + notice.kind} role="status">${notice.text}</div>` : null}
+          ${body}
+          ${dueDialog ? html`<${DueDialog} item=${dueDialog} onClose=${function () { setDueDialog(null); }} onSave=${saveDue}/>` : null}
         </div>`;
       }
 
@@ -327,7 +443,7 @@
         if (typeof ReactDOM.createRoot === 'function') {
           lifecycle.reactRoot = ReactDOM.createRoot(config.root);
         } else if (typeof ReactDOM.render === 'function') {
-          lifecycle.reactRoot = { render: function(node){ ReactDOM.render(node, config.root); }, unmount: function(){ ReactDOM.unmountComponentAtNode(config.root); } };
+          lifecycle.reactRoot = { render: function (node) { ReactDOM.render(node, config.root); }, unmount: function () { ReactDOM.unmountComponentAtNode(config.root); } };
         } else {
           throw createModuleError('The loaded ReactDOM version does not support mounting.');
         }
