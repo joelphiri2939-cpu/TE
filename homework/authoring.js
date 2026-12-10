@@ -409,30 +409,38 @@
       if (q.type === 'diagram') {
         item.mode = q.mode;
         item.responseMethod = q.mode === 'draw' ? q.responseMethod : '';
-        // the learner receives a flattened picture built from this, never the original file
-        if (q.diagram) {
-          // Construct a learner-safe diagram object. Never pass teacher-only marks
-          // or unrecognized internal annotation properties into learner data.
-          item.diagram = {
-            imageId: q.diagram.imageId,
-            width: q.diagram.width,
-            height: q.diagram.height,
-            rotation: q.diagram.rotation,
-            crop: q.diagram.crop ? { x: q.diagram.crop.x, y: q.diagram.crop.y, w: q.diagram.crop.w, h: q.diagram.crop.h } : null,
-            annotations: (q.diagram.annotations || []).filter(function (a) { return !a.teacherOnly; }).map(function (a) {
-              const safe = { type: a.type, pts: Array.isArray(a.pts) ? a.pts.map(function (p) { return [p[0], p[1]]; }) : [] };
-              ['width', 'size', 'color', 'text'].forEach(function (key) {
-                if (a[key] !== undefined) safe[key] = a[key];
-              });
-              return safe;
-            })
-          };
-        } else item.diagram = null;
+        // learner-safe description only: no teacher-only marks, no editor ids
+        item.diagram = q.diagram ? global.TeachMateDiagramEditor.learnerDiagram(q.diagram) : null;
         item.parts = activeParts(q).map(function (p) { return { label: p.label, marks: p.marks, unit: p.unit }; });
       }
       return item;
     });
     return view;
+  }
+
+  /* Teacher-only counterpart of the learner view. Questions are matched by position. */
+  function toTeacherKey(source) {
+    const draft = normalizeDraft(source, source);
+    return {
+      questions: draft.questions.map(function (q, index) {
+        const item = { index: index, type: q.type, marks: q.marks, expectedAnswer: q.expectedAnswer || '', rubric: q.rubric || '' };
+        if (q.type === 'multiple_choice' || q.type === 'multiple_select') {
+          const filled = q.options.filter(function (o) { return text(o.text); });
+          item.correctIndexes = filled.map(function (o, i) {
+            return (q.type === 'multiple_choice' ? q.correctOptionId === o.id : q.correctOptionIds.indexOf(o.id) >= 0) ? i : -1;
+          }).filter(function (i) { return i >= 0; });
+        }
+        if (q.type === 'numerical') { item.tolerance = q.tolerance || ''; item.unit = q.unit || ''; }
+        if (q.type === 'matching') item.pairs = q.pairs.filter(function (p) { return text(p.left) && text(p.right); }).map(function (p) { return { left: p.left, right: p.right }; });
+        if (q.type === 'ordering') item.order = q.items.map(function (o) { return o.text; }).filter(text);
+        if (q.type === 'diagram') {
+          item.mode = q.mode;
+          item.parts = activeParts(q).map(function (p) { return { label: p.label, answer: p.answer, alternatives: p.alternatives || '', marks: p.marks, tolerance: p.tolerance || '', unit: p.unit || '', guidance: p.guidance || '' }; });
+          item.teacherAnnotations = q.diagram ? q.diagram.annotations.filter(function (a) { return a.teacherOnly; }) : [];
+        }
+        return item;
+      })
+    };
   }
 
   /* ═══ React components ═══════════════════════════════════════════════ */
@@ -767,7 +775,7 @@
               h('span', null, q.marks + (Number(q.marks) === 1 ? ' mark' : ' marks') + (q.required ? '' : ' · optional'))),
             q.instructions ? h('p', { className: 'tma-hint' }, q.instructions) : null,
             q.media.map(function (m) { return h(Picture, { key: m.id, blob: blobs[m.id], alt: m.name }); }),
-            q.type === 'diagram' && q.diagram ? h(LearnerDiagram, { diagram: q.diagram, blob: blobs[q.diagram.imageId] }) : null,
+            q.type === 'diagram' && q.diagram ? h(LearnerDiagram, { diagram: props.source.questions[i].diagram, blob: blobs[q.diagram.imageId] }) : null,
             previewResponse(q, i));
         })
       );
@@ -806,6 +814,8 @@
       const [showErrors, setShowErrors] = useState(false);
       const [adding, setAdding] = useState(false);
       const [classes, setClasses] = useState(config.classes || []);
+      const [publishing, setPublishing] = useState(null);
+      const [confirmPublish, setConfirmPublish] = useState(false);
 
       const draftRef = useRef(draft); draftRef.current = draft;
       const blobs = useRef({});
@@ -1013,6 +1023,13 @@
       };
       const sectionIssues = function (id) { return validation.errors.filter(function (e) { return e.section === id; }).length; };
 
+      function showProblems(what) {
+        setShowErrors(true);
+        const first = validation.errors[0];
+        go(first.section, first.field.indexOf('question-') === 0 ? first.field.slice(9) : undefined);
+        notify('Finish these before ' + what + ': ' + first.message);
+      }
+
       function saveUntilCurrent() {
         return save().then(function (ok) {
           if (!ok) return false;
@@ -1052,6 +1069,29 @@
           if (ok) go('preview');
           else notify('Your assignment could not be saved. Check the saving message and try again before previewing.');
         });
+      }
+      const publisher = config.publisher;
+      const canPublish = !!(publisher && typeof publisher.available === 'function' && publisher.available());
+      function startPublish() {
+        if (pendingFiles.current > 0) { notify('Wait for the file to finish adding before publishing.'); return; }
+        if (!validation.valid) return showProblems('publishing');
+        saveUntilCurrent().then(function (ok) {
+          if (ok) setConfirmPublish(true);
+          else notify('Your draft could not be saved on this device, so it was not published.');
+        });
+      }
+      function runPublish() {
+        setConfirmPublish(false);
+        setPublishing({ text: 'Preparing…', pct: 0 });
+        Promise.resolve().then(function () {
+          return publisher.publish(draftRef.current, blobs.current, { onProgress: function (p) { if (alive.current) setPublishing({ text: p.text, pct: p.pct }); } });
+        }).then(function (result) {
+          change(function (d) { return Object.assign({}, d, { publication: { assignmentId: result.assignmentId, revision: result.revision, publishedAt: result.publishedAt } }); });
+          save();
+          setToast({ message: result.warnings && result.warnings.length ? 'Published. ' + result.warnings[0] : 'Published to your school.' });
+        }).catch(function (error) {
+          setToast({ message: 'Not published: ' + (error && error.message ? error.message : 'something went wrong.') });
+        }).then(function () { if (alive.current) setPublishing(null); });
       }
       function leave() {
         const back = function () { if (typeof componentProps.onBack === 'function') componentProps.onBack(); };
@@ -1161,7 +1201,7 @@
           ));
       } else {
         content = validation.valid
-          ? h(Preview, { view: toLearnerView(draft), blobs: blobs.current })
+          ? h(Preview, { view: toLearnerView(draft), blobs: blobs.current, source: draft })
           : h('div', { className: 'tma-empty' }, h('h3', null, 'Not ready to preview'), h('ul', { className: 'tma-errors' }, validation.errors.map(function (e, i) { return h('li', { key: i }, e.message); })));
       }
 
@@ -1170,7 +1210,7 @@
           icon('Show or hide sections', '☰', function () { setSidebar(!sidebar); }, { 'aria-expanded': sidebar }),
           h('div', { className: 'tma-top-title' },
             h('strong', null, draft.title || 'Untitled assignment'),
-            h('small', { className: 'tma-status is-' + status.kind, role: 'status' }, status.text)),
+            h('small', { className: 'tma-status is-' + status.kind, role: 'status' }, status.text + (draft.publication ? ' · Published, revision ' + draft.publication.revision : ''))),
           button('← Homework', leave, 'light')
         ),
         conflict ? h('div', { className: 'tma-banner', role: 'alert' },
@@ -1200,7 +1240,8 @@
         h('div', { className: 'tma-bar' },
           h('span', { className: 'tma-bar-info' }, validation.totalMarks + ' marks · ' + (validation.valid ? 'Ready to preview' : 'Incomplete: ' + validation.errors.length + ' to finish')),
           button(status.kind === 'saving' ? 'Saving…' : 'Save draft', handleManualSave, 'light', { disabled: status.kind === 'saving' || loading || adding }),
-          section === 'preview' ? button('Continue editing', function () { go('questions'); }, 'lime') : button('Preview assignment', openPreview, 'lime')
+          section === 'preview' ? button('Continue editing', function () { go('questions'); }, canPublish ? 'light' : 'lime') : button('Preview assignment', openPreview, canPublish ? 'light' : 'lime'),
+          canPublish ? button(draft.publication ? 'Publish update' : 'Publish', startPublish, 'lime', { disabled: !!publishing || loading || adding }) : null
         ),
         picker ? h(Dialog, { title: 'Choose a question type', onClose: function () { setPicker(false); } },
           h('div', { className: 'tma-types' }, TYPES.map(function (t, i) {
@@ -1213,6 +1254,14 @@
           onChange: function (d) { patchQuestion(diagramQuestion.id, { diagram: d }); },
           onClose: function () { setDiagramFor(''); }
         }) : null,
+        confirmPublish ? h(Dialog, { title: draft.publication ? 'Publish this update?' : 'Publish this assignment?', onClose: function () { setConfirmPublish(false); } },
+          h('p', null, 'Everyone in your school who can view assignments will see it. Answers and marking guidance stay private to you.'),
+          h('p', { className: 'tma-hint' }, 'Diagrams and files are uploaded first. The assignment appears only after they are all verified.'),
+          h('div', { className: 'tma-actions-row' }, button('Publish now', runPublish, 'lime'), button('Cancel', function () { setConfirmPublish(false); }, 'light'))) : null,
+        publishing ? h('div', { className: 'tma-dialog-back' }, h('div', { className: 'tma-dialog', role: 'alertdialog', 'aria-label': 'Publishing', 'aria-live': 'polite' },
+          h('h2', null, 'Publishing…'), h('p', null, publishing.text),
+          h('div', { className: 'tma-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(publishing.pct || 0) }, h('i', { style: { width: Math.round(publishing.pct || 0) + '%' } })),
+          h('p', { className: 'tma-hint' }, 'Keep this page open until it finishes.'))) : null,
         toast ? h('div', { className: 'tma-toast', role: 'status' }, h('span', null, toast.message),
           toast.undo ? button('Undo', function () { toast.undo(); setToast(null); }, 'lime') : null) : null
       );
@@ -1237,12 +1286,13 @@
   }
 
   global[MODULE] = Object.freeze({
-    version: '2.0.0',
+    version: '2.1.0',
     createComponent: createComponent,
     listDrafts: listDrafts,
     getDraft: getDraft,
     removeDraft: removeDraft,
     validateDraft: validateDraft,
-    toLearnerView: toLearnerView
+    toLearnerView: toLearnerView,
+    toTeacherKey: toTeacherKey
   });
 })(window);
