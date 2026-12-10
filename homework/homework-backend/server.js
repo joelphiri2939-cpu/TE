@@ -244,8 +244,6 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!/^[A-Z0-9-]{3,24}$/.test(schoolCode) || !/^[A-Za-z0-9._-]{2,64}$/.test(suppliedId) || !/^[A-Z0-9_-]{10,40}$/.test(activationCode) || typeof password !== 'string' || password.length < 8 || password.length > 100) {
       throw new HttpError(400, 'invalid', 'Check the details and use a password between 8 and 100 characters.');
     }
-    const apiKey = process.env.FIREBASE_WEB_API_KEY;
-    if (!apiKey) throw new HttpError(503, 'not_configured', 'Student sign-in is not configured on the homework service yet.');
     const school = await schoolByCode(schoolCode);
     if (!school) throw new HttpError(404, 'not_found', 'We could not verify those activation details.');
     const student = await findStudentByOfficialId(school.id, suppliedId);
