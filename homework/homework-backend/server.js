@@ -21,6 +21,7 @@
 
 const express = require('express');
 const cors = require('cors');
+const crypto = require('crypto');
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
 const TYPES = {
@@ -41,7 +42,7 @@ const bad = (message) => new HttpError(400, 'invalid', message);
 
 function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now() }) {
   const app = express();
-  app.use(express.json({ limit: '200kb' }));
+  app.use(express.json({ limit: '1mb' }));
   app.use(cors({ origin: allowedOrigin === '*' ? '*' : allowedOrigin.split(',').map((o) => o.trim()) }));
   const db = () => admin.firestore();
 
@@ -67,24 +68,42 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const profileSnap = await db().doc(`users/${decoded.uid}`).get();
       if (!profileSnap.exists) throw new HttpError(403, 'forbidden', 'No school profile for this account.');
       const p = profileSnap.data();
-      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || '') };
+      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), classId: String(p.classId || '') };
       if (!req.user.schoolId) throw new HttpError(403, 'forbidden', 'This account is not linked to a school.');
       next();
     } catch (e) { next(e); }
   }
 
-  // Same meaning as the Firestore rules: Teacher (active), headteacher, admin (active).
+  // Role checks are based on the trusted users/{uid} profile, never request body fields.
   const isTeacher = (u) => u.role.toLowerCase() === 'teacher' && u.accountStatus === 'active';
   const isLeader = (u) => u.role.toLowerCase() === 'headteacher' || (u.role.toLowerCase() === 'admin' && u.accountStatus === 'active');
+  const isStudent = (u) => u.role.toLowerCase() === 'student' && u.accountStatus === 'active' && !!u.studentId && !!u.classId;
   const requirePublisher = (u) => { if (!isTeacher(u)) throw new HttpError(403, 'forbidden', 'Only active teachers can publish assignments.'); };
+  const requireLeader = (u) => { if (!isLeader(u)) throw new HttpError(403, 'forbidden', 'Only an authorized school leader can manage student login credentials.'); };
+  const classKey = (value) => String(value || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\\s+/g, ' ');
+  const studentRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/students/${studentId}`);
+  const studentCredentialsRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/studentHomeworkCredentials/${studentId}`);
+  const studentSubcollection = (u, name) => `schools/${u.schoolId}/students/${u.studentId}/${name}`;
 
-  // The single place that decides who may download an assignment's files.
-  // Today: members of the same school. When learner accounts exist, add their check HERE.
+  async function verifyStudentRecord(u) {
+    if (!isStudent(u)) throw new HttpError(403, 'forbidden', 'This operation is only available to an active student account.');
+    const snap = await studentRef(u.schoolId, u.studentId).get();
+    if (!snap.exists) throw new HttpError(403, 'forbidden', 'The student record is no longer active.');
+    const student = snap.data();
+    const classId = String(student.classId || student.class || '');
+    if (!classId || classKey(classId) !== classKey(u.classId)) throw new HttpError(403, 'forbidden', 'The student class assignment has changed. Ask your school to update your account.');
+    if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(403, 'forbidden', 'This student account is not active.');
+    return student;
+  }
+
+  // The single authorization decision used by assignment and resource reads.
   function canReadAssignment(u, a) {
     if (u.schoolId !== a.schoolId) return false;
     if (a.teacherId === u.uid && isTeacher(u)) return true;
     if (isLeader(u)) return true;
-    return (isTeacher(u)) && LIVE.includes(a.status);
+    if (isTeacher(u)) return LIVE.includes(a.status);
+    if (isStudent(u)) return ['published', 'closed'].includes(a.status) && classKey(a.className) === classKey(u.classId);
+    return false;
   }
 
   const assignmentDoc = (schoolId, id) => db().doc(`schools/${schoolId}/assignments/${id}`);
@@ -105,6 +124,188 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
 
   app.get('/', (req, res) => res.json({ status: 'ok', service: 'teachmate-homework-backend' }));
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
+
+  // ── Student credential issuance ───────────────────────────────────────────
+  // Student login ID is the existing student document ID. Password hashes are
+  // stored in a backend-only subcollection, never in the learner-readable record.
+  app.post('/homework/students/credentials', requireUser, wrap(async (req, res) => {
+    const u = req.user; requireLeader(u);
+    const { studentId, password } = req.body || {};
+    if (typeof studentId !== 'string' || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId)) throw bad('A valid student ID is required.');
+    if (typeof password !== 'string' || password.length < 8 || password.length > 100) throw bad('Student passwords must be between 8 and 100 characters.');
+    const ref = studentRef(u.schoolId, studentId);
+    const snap = await ref.get();
+    if (!snap.exists) throw new HttpError(404, 'not_found', 'That student does not exist in this school.');
+    const student = snap.data();
+    const classId = String(student.classId || student.class || '');
+    if (!classId) throw bad('This student must be assigned to a class before login can be enabled.');
+    if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(409, 'conflict', 'Login cannot be enabled for an inactive student.');
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(password, salt, 64).toString('hex');
+    await studentCredentialsRef(u.schoolId, studentId).set({
+      studentId, schoolId: u.schoolId, salt, hash, algorithm: 'scrypt',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp(), updatedBy: u.uid
+    });
+    res.json({ configured: true, studentLoginId: studentId });
+  }));
+
+  // Exchange school code + student ID + password for a Firebase custom token.
+  // No email address or permanent Firebase credential is exposed to the browser.
+  app.post('/homework/student-auth/login', wrap(async (req, res) => {
+    const { schoolCode, studentLoginId, password } = req.body || {};
+    const code = String(schoolCode || '').trim().toUpperCase();
+    const studentId = String(studentLoginId || '').trim();
+    if (!/^[A-Z0-9-]{3,24}$/.test(code) || !/^[A-Za-z0-9_-]{2,64}$/.test(studentId) || typeof password !== 'string' || password.length < 1 || password.length > 100) {
+      throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    }
+    const schoolSnap = await db().collection('schools').where('schoolCode', '==', code).limit(1).get();
+    if (schoolSnap.empty) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const schoolDoc = schoolSnap.docs[0];
+    const schoolId = schoolDoc.id;
+    const studentSnap = await studentRef(schoolId, studentId).get();
+    const credentialSnap = await studentCredentialsRef(schoolId, studentId).get();
+    if (!studentSnap.exists || !credentialSnap.exists) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const student = studentSnap.data();
+    const credential = credentialSnap.data();
+    if (['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').toLowerCase())) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const salt = String(credential.salt || '');
+    const expected = String(credential.hash || '');
+    if (!/^[a-f0-9]{32}$/.test(salt) || !/^[a-f0-9]{128}$/.test(expected)) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const actual = crypto.scryptSync(password, salt, 64);
+    const expectedBuffer = Buffer.from(expected, 'hex');
+    if (actual.length !== expectedBuffer.length || !crypto.timingSafeEqual(actual, expectedBuffer)) throw new HttpError(401, 'auth', 'The school code, student ID or password is not correct.');
+    const classId = String(student.classId || student.class || '');
+    if (!classId) throw new HttpError(403, 'forbidden', 'This student has not been assigned to a class.');
+    const uid = 'stu_' + crypto.createHash('sha256').update(schoolId + ':' + studentId).digest('hex').slice(0, 48);
+    const identity = {
+      role: 'student', schoolId, studentId, classId,
+      name: String(student.name || student.fullName || 'Student').slice(0, 100),
+      className: String(student.className || classId).slice(0, 100),
+      schoolName: String(schoolDoc.data().name || '').slice(0, 120)
+    };
+    await db().doc(`users/${uid}`).set({
+      ...identity, uid, accountStatus: 'active', createdBy: 'homework-student-auth',
+      updatedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    const customToken = await admin.auth().createCustomToken(uid, identity);
+    res.json({ customToken, identity });
+  }));
+
+  // ── Student assignment reads ───────────────────────────────────────────────
+  app.get('/homework/assignments', requireUser, wrap(async (req, res) => {
+    const u = req.user; const student = await verifyStudentRecord(u);
+    const pageSize = Math.max(1, Math.min(20, Number(req.query.limit) || 20));
+    const collectionRef = db().collection(`schools/${u.schoolId}/assignments`);
+    let query = collectionRef.where('className', '==', String(student.classId || student.class || u.classId)).orderBy('dueAt', 'desc');
+    if (req.query.cursor) {
+      const cursorSnap = await collectionRef.doc(String(req.query.cursor)).get();
+      if (cursorSnap.exists) query = query.startAfter(cursorSnap);
+    }
+    const snap = await query.limit(pageSize + 1).get();
+    const docs = snap.docs.filter((d) => ['published', 'closed'].includes(String(d.data().status || '')));
+    const hasMore = snap.docs.length > pageSize;
+    const page = docs.slice(0, pageSize);
+    res.json({
+      items: page.map((d) => ({ ...d.data(), id: d.id })),
+      next: hasMore && page.length ? page[page.length - 1].id : null
+    });
+  }));
+
+  app.get('/homework/assignments/:assignmentId', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u);
+    ids(req.params.assignmentId);
+    const snap = await assignmentDoc(u.schoolId, req.params.assignmentId).get();
+    if (!snap.exists) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+    const assignment = { ...snap.data(), id: snap.id };
+    if (!canReadAssignment(u, assignment)) throw new HttpError(403, 'forbidden', 'You cannot open this homework.');
+    res.json({ assignment });
+  }));
+
+  // ── Student drafts ─────────────────────────────────────────────────────────
+  app.get('/homework/drafts/:assignmentId', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u); ids(req.params.assignmentId);
+    const a = await assignmentDoc(u.schoolId, req.params.assignmentId).get();
+    if (!a.exists || !canReadAssignment(u, a.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+    const snap = await db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId).get();
+    res.json({ draft: snap.exists ? { ...snap.data(), id: snap.id } : null });
+  }));
+
+  app.put('/homework/drafts/:assignmentId', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u); ids(req.params.assignmentId);
+    const { baseRevision, assignmentRevision, answers } = req.body || {};
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answer draft is invalid or too large.');
+    const aRef = assignmentDoc(u.schoolId, req.params.assignmentId);
+    const dRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId);
+    const outcome = await db().runTransaction(async (tx) => {
+      const aSnap = await tx.get(aRef); const dSnap = await tx.get(dRef);
+      if (!aSnap.exists || !canReadAssignment(u, aSnap.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+      const assignment = aSnap.data();
+      if (assignment.status !== 'published') throw new HttpError(409, 'closed', 'This homework is no longer accepting saved changes.');
+      if (Number(assignmentRevision) !== Number(assignment.revision || 0)) throw new HttpError(409, 'conflict', 'This homework changed. Reload it before saving.');
+      const currentRevision = dSnap.exists ? Number(dSnap.data().revision || 0) : 0;
+      if (Number(baseRevision || 0) !== currentRevision) throw new HttpError(409, 'conflict', 'Your answers changed on another device.');
+      const revision = currentRevision + 1;
+      tx.set(dRef, {
+        assignmentId: req.params.assignmentId, studentId: u.studentId, uid: u.uid,
+        assignmentRevision: Number(assignmentRevision) || 0, answers,
+        revision, updatedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+      return revision;
+    });
+    res.json({ revision: outcome });
+  }));
+
+  // ── Student submission records ─────────────────────────────────────────────
+  app.get('/homework/submissions', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u);
+    const snap = await db().collection(studentSubcollection(u, 'homeworkSubmissions')).orderBy('receivedAt', 'desc').limit(100).get();
+    res.json({ submissions: snap.docs.map((d) => {
+      const x = d.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+      return { assignmentId: x.assignmentId, submissionId: d.id, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null };
+    }) });
+  }));
+
+  app.get('/homework/submissions/:assignmentId/:submissionId', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u); ids(req.params.assignmentId, req.params.submissionId);
+    const snap = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.submissionId).get();
+    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId) return res.json({ submission: null });
+    const x = snap.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+    res.json({ submission: { assignmentId: x.assignmentId, submissionId: snap.id, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null } });
+  }));
+
+  app.post('/homework/submissions', requireUser, wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u);
+    const { assignmentId, submissionId, assignmentRevision, answers } = req.body || {};
+    ids(assignmentId, submissionId);
+    if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answers are invalid or too large.');
+    const aRef = assignmentDoc(u.schoolId, assignmentId);
+    const sRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + submissionId);
+    const receipt = await db().runTransaction(async (tx) => {
+      const aSnap = await tx.get(aRef); const sSnap = await tx.get(sRef);
+      if (sSnap.exists) {
+        const existing = sSnap.data();
+        if (existing.assignmentId !== assignmentId || existing.studentId !== u.studentId) throw new HttpError(409, 'conflict', 'This submission reference has already been used.');
+        const receivedAt = existing.receivedAt && existing.receivedAt.toDate ? existing.receivedAt.toDate().toISOString() : null;
+        return { assignmentId, submissionId, status: existing.status || 'submitted', receivedAt, late: !!existing.late };
+      }
+      if (!aSnap.exists || !canReadAssignment(u, aSnap.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+      const assignment = aSnap.data();
+      if (assignment.status !== 'published') throw new HttpError(409, 'closed', 'This homework is closed and cannot accept submissions.');
+      if (Number(assignmentRevision) !== Number(assignment.revision || 0)) throw new HttpError(409, 'conflict', 'This homework changed after you opened it. Reload before handing it in.');
+      const due = Date.parse(assignment.dueAt || '');
+      const late = Number.isFinite(due) && now() > due;
+      if (late && !assignment.allowLate) throw new HttpError(409, 'expired', 'The deadline has passed and late submissions are not allowed.');
+      const receivedAt = admin.firestore.FieldValue.serverTimestamp();
+      tx.create(sRef, {
+        assignmentId, submissionId, studentId: u.studentId, uid: u.uid,
+        assignmentRevision: Number(assignmentRevision) || 0, answers,
+        status: 'submitted', late, receivedAt, receivedAtMs: now()
+      });
+      return { assignmentId, submissionId, status: 'submitted', receivedAt: new Date(now()).toISOString(), late };
+    });
+    res.status(201).json(receipt);
+  }));
 
   // ── 1. issue upload URLs ───────────────────────────────────────────────────
   app.post('/homework/uploads/sign', requireUser, wrap(async (req, res) => {
