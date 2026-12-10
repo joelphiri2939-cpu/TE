@@ -204,6 +204,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   // ── Staff issues a one-time activation code; no permanent password chosen ─
   app.post('/homework/students/activation-code', requireUser, wrap(async (req, res) => {
     const u = req.user; requireLeader(u);
+    const schoolSnap = await db().doc('schools/' + u.schoolId).get();
+    if (!schoolSnap.exists || !activeSchool(schoolSnap.data())) throw new HttpError(403, 'forbidden', 'Student homework activation is unavailable because this school is not active.');
     const recordId = String((req.body || {}).studentRecordId || '').trim();
     if (!/^[A-Za-z0-9_-]{2,100}$/.test(recordId)) throw bad('A valid student record is required.');
     const snap = await studentRef(u.schoolId, recordId).get();
