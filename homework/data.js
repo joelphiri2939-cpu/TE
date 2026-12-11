@@ -194,6 +194,19 @@
     });
   }
 
+  function saveTeacherMark(assignmentId, studentId, payload) {
+    return guard('saveTeacherMark', function () {
+      const me = identity();
+      if (!isTeacherRole(me.role) && !/^headteacher$|^admin$/i.test(String(me.role || ''))) {
+        throw makeError('forbidden', 'Only teachers and authorized school leaders can mark submissions.');
+      }
+      if (!assignmentId || !studentId || !payload || !state.server || typeof state.server.saveTeacherMark !== 'function') {
+        throw makeError('invalid', 'The assignment, student and marks are required.');
+      }
+      return state.server.saveTeacherMark(assignmentId, studentId, payload);
+    });
+  }
+
   function subscribeToAssignments(filters, callback) {
     filters = filters || {};
     let me;
@@ -599,7 +612,7 @@
   global[MODULE] = Object.freeze({
     name: MODULE, version: VERSION,
     initialize: initialize, getStatus: getStatus, canPublish: canPublish,
-    getAssignments: getAssignments, getAssignment: getAssignment, getTeacherSubmissions: getTeacherSubmissions, getTeacherSubmission: getTeacherSubmission, subscribeToAssignments: subscribeToAssignments,
+    getAssignments: getAssignments, getAssignment: getAssignment, getTeacherSubmissions: getTeacherSubmissions, getTeacherSubmission: getTeacherSubmission, saveTeacherMark: saveTeacherMark, subscribeToAssignments: subscribeToAssignments,
     publishAssignment: publishAssignment, updateAssignment: updateAssignment,
     changeAssignmentStatus: changeAssignmentStatus, archiveAssignment: archiveAssignment, deleteAssignment: deleteAssignment,
     uploadDiagramPackage: uploadDiagramPackage, getDiagramPackage: getDiagramPackage, getResource: getResource,
