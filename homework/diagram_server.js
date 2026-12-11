@@ -90,6 +90,10 @@
         return call('GET', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
           '/submissions/' + encodeURIComponent(studentId));
       },
+      saveTeacherMark: function (assignmentId, studentId, payload) {
+        return call('POST', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
+          '/submissions/' + encodeURIComponent(studentId) + '/mark', payload);
+      },
 
       // Direct browser to storage upload with progress. `target` comes from signUploads().
       uploadObject: function (target, blob, handlers) {
