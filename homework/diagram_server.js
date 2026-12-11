@@ -80,6 +80,16 @@
       releaseSuperseded: function (body) { return call('POST', '/homework/uploads/release', body); },
       purgeAssignment: function (body) { return call('POST', '/homework/uploads/purge', body); },
       signDownloads: function (body) { return call('POST', '/homework/resources/sign', body); },
+      listTeacherSubmissions: function (assignmentId, options) {
+        options = options || {};
+        const query = '?limit=' + encodeURIComponent(options.limit || 25) +
+          (options.cursor ? '&cursor=' + encodeURIComponent(options.cursor) : '');
+        return call('GET', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) + '/submissions' + query);
+      },
+      getTeacherSubmission: function (assignmentId, studentId) {
+        return call('GET', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
+          '/submissions/' + encodeURIComponent(studentId));
+      },
 
       // Direct browser to storage upload with progress. `target` comes from signUploads().
       uploadObject: function (target, blob, handlers) {
