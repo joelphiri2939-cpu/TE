@@ -573,20 +573,79 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   app.get('/homework/teacher/assignments/:assignmentId/submissions/:studentId', requireUser, wrap(async (req, res) => {
     const u = req.user;
     ids(req.params.assignmentId, req.params.studentId);
-    await teacherAssignmentFor(u, req.params.assignmentId);
+    const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
     const ref = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${req.params.assignmentId}`);
     const snap = await ref.get();
     if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().studentId !== req.params.studentId) {
       throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
     }
+    const keyRef = db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`);
+    const keySnap = await keyRef.get();
     const x = snap.data();
     const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
     res.set('Cache-Control', 'no-store');
     res.json({ submission: {
       assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
       assignmentRevision: x.assignmentRevision, answers: x.answers || {},
-      status: x.status || 'submitted', late: !!x.late, receivedAt
+      marksByQuestion: x.marksByQuestion || {}, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null,
+      feedback: x.feedback || '', feedbackReleased: !!x.feedbackReleased,
+      marked: !!x.marked, markingStatus: x.markingStatus || 'unmarked',
+      status: x.status || 'submitted', late: !!x.late, receivedAt,
+      markingGuide: keySnap.exists && Array.isArray(keySnap.data().questions) ? keySnap.data().questions : [],
+      totalMarks: Number(assignment.totalMarks) || 0
     }});
+  }));
+
+  app.post('/homework/teacher/assignments/:assignmentId/submissions/:studentId/mark', requireUser, wrap(async (req, res) => {
+    const u = req.user;
+    ids(req.params.assignmentId, req.params.studentId);
+    const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
+    const body = req.body || {};
+    const marks = body.marksByQuestion;
+    const feedback = typeof body.feedback === 'string' ? body.feedback : '';
+    const releaseFeedback = body.releaseFeedback === true;
+    if (!marks || typeof marks !== 'object' || Array.isArray(marks) || Object.keys(marks).length > 100) throw bad('The marks are invalid.');
+    if (feedback.length > 5000) throw bad('Feedback must be 5,000 characters or fewer.');
+    const keyRef = db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`);
+    const keySnap = await keyRef.get();
+    if (!keySnap.exists || !Array.isArray(keySnap.data().questions)) throw new HttpError(409, 'conflict', 'The teacher marking guide is unavailable for this assignment.');
+    const guide = keySnap.data().questions;
+    const cleanMarks = {};
+    let score = 0;
+    for (const [rawIndex, rawMark] of Object.entries(marks)) {
+      if (!/^(0|[1-9][0-9]*)$/.test(rawIndex)) throw bad('A question number is invalid.');
+      const index = Number(rawIndex);
+      const question = guide[index];
+      const mark = Number(rawMark);
+      const maximum = Number(question && question.marks);
+      if (!question || !Number.isFinite(mark) || !Number.isFinite(maximum) || mark < 0 || mark > maximum) {
+        throw bad('A mark is outside the allowed range for question ' + (index + 1) + '.');
+      }
+      cleanMarks[String(index)] = Math.round(mark * 100) / 100;
+      score += cleanMarks[String(index)];
+    }
+    const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
+    const submissionRef = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${assignment.id}`);
+    const indexId = crypto.createHash('sha256').update(assignment.id + ':' + req.params.studentId).digest('hex');
+    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${indexId}`);
+    await db().runTransaction(async (tx) => {
+      const submissionSnap = await tx.get(submissionRef);
+      const indexSnap = await tx.get(indexRef);
+      if (!submissionSnap.exists || submissionSnap.data().assignmentId !== assignment.id) throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
+      const patch = {
+        marksByQuestion: cleanMarks, score: Math.round(score * 100) / 100,
+        feedback, marked: true, markingStatus: complete ? 'complete' : 'in_progress',
+        markedBy: u.uid, markedAt: admin.firestore.FieldValue.serverTimestamp(),
+        feedbackReleased: releaseFeedback,
+        feedbackReleasedAt: releaseFeedback ? admin.firestore.FieldValue.serverTimestamp() : null
+      };
+      tx.update(submissionRef, patch);
+      if (indexSnap.exists) tx.update(indexRef, {
+        marked: true, score: patch.score, markingStatus: patch.markingStatus,
+        feedbackReleased: releaseFeedback, markedAt: patch.markedAt
+      });
+    });
+    res.json({ saved: true, score: Math.round(score * 100) / 100, totalMarks: Number(assignment.totalMarks) || 0, markingStatus: complete ? 'complete' : 'in_progress', feedbackReleased: releaseFeedback });
   }));
 
   // ── 1. issue upload URLs ───────────────────────────────────────────────────
