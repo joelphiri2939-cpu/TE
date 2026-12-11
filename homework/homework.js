@@ -538,7 +538,7 @@
                         ${guide.expectedAnswer ? html`<p className="tmh-mark-guide"><strong>Expected answer:</strong> ${guide.expectedAnswer}</p>` : null}
                         ${guide.rubric ? html`<p className="tmh-mark-guide"><strong>Marking guidance:</strong> ${guide.rubric}</p>` : null}
                         <label className="tmh-mark-label">Awarded marks (0–${max})</label>
-                        <input className="tmh-mark-input" type="number" min="0" max=${max} step="0.5" value=${markDrafts[key] == null ? '' : markDrafts[key]} onChange=${function (e) { setMarkDrafts(function (old) { return Object.assign({}, old, { [key]: e.target.value }); }); }} />
+                        <input className="tmh-mark-input" type="number" min="0" max=${max} step="0.5" value=${markDrafts[key] == null ? '' : markDrafts[key]} onChange=${function (e) { setMarkDrafts(function (old) { const next = Object.assign({}, old); if (e.target.value === '') delete next[key]; else next[key] = e.target.value; return next; }); }} />
                       </article>`;
                     })}
                   </div>
