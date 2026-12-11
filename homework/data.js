@@ -167,6 +167,33 @@
     });
   }
 
+  function getTeacherSubmissions(assignmentId, options) {
+    options = options || {};
+    return guard('getTeacherSubmissions', function () {
+      const me = identity();
+      if (!isTeacherRole(me.role) && !/^headteacher$|^admin$/i.test(String(me.role || ''))) {
+        throw makeError('forbidden', 'Only teachers and authorized school leaders can view submissions.');
+      }
+      if (!assignmentId || !state.server || typeof state.server.listTeacherSubmissions !== 'function') {
+        throw makeError('not_configured', 'The teacher submission service is not available.');
+      }
+      return state.server.listTeacherSubmissions(assignmentId, options);
+    });
+  }
+
+  function getTeacherSubmission(assignmentId, studentId) {
+    return guard('getTeacherSubmission', function () {
+      const me = identity();
+      if (!isTeacherRole(me.role) && !/^headteacher$|^admin$/i.test(String(me.role || ''))) {
+        throw makeError('forbidden', 'Only teachers and authorized school leaders can view submissions.');
+      }
+      if (!assignmentId || !studentId || !state.server || typeof state.server.getTeacherSubmission !== 'function') {
+        throw makeError('invalid', 'The assignment and student are required.');
+      }
+      return state.server.getTeacherSubmission(assignmentId, studentId);
+    });
+  }
+
   function subscribeToAssignments(filters, callback) {
     filters = filters || {};
     let me;
@@ -572,7 +599,7 @@
   global[MODULE] = Object.freeze({
     name: MODULE, version: VERSION,
     initialize: initialize, getStatus: getStatus, canPublish: canPublish,
-    getAssignments: getAssignments, getAssignment: getAssignment, subscribeToAssignments: subscribeToAssignments,
+    getAssignments: getAssignments, getAssignment: getAssignment, getTeacherSubmissions: getTeacherSubmissions, getTeacherSubmission: getTeacherSubmission, subscribeToAssignments: subscribeToAssignments,
     publishAssignment: publishAssignment, updateAssignment: updateAssignment,
     changeAssignmentStatus: changeAssignmentStatus, archiveAssignment: archiveAssignment, deleteAssignment: deleteAssignment,
     uploadDiagramPackage: uploadDiagramPackage, getDiagramPackage: getDiagramPackage, getResource: getResource,
