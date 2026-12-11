@@ -517,7 +517,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     }
     const snap = await query.limit(limit + 1).get();
     const docs = snap.docs.slice(0, limit);
-    const submissions = docs.map((d) => {
+    let submissions = docs.map((d) => {
       const x = d.data();
       const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
       return {
@@ -528,6 +528,44 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         marked: !!x.marked, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null
       };
     });
+    // Transitional compatibility: older accepted submissions predate the index.
+    // Backfill the index lazily when a teacher opens an assignment inbox.
+    if (!submissions.length && !req.query.cursor) {
+      const legacy = await db().collectionGroup('homeworkSubmissions')
+        .where('assignmentId', '==', assignment.id).limit(250).get();
+      const matching = legacy.docs.filter((d) =>
+        d.id === assignment.id && d.ref.path.startsWith(`schools/${u.schoolId}/students/`) &&
+        d.ref.parent.parent && d.ref.parent.parent.id === d.data().studentId
+      );
+      const legacyRows = await Promise.all(matching.map(async (d) => {
+        const x = d.data();
+        const studentSnap = await d.ref.parent.parent.get();
+        const student = studentSnap.exists ? studentSnap.data() : {};
+        const indexId = crypto.createHash('sha256').update(assignment.id + ':' + x.studentId).digest('hex');
+        const row = {
+          schoolId: u.schoolId, assignmentId: assignment.id, submissionId: x.submissionId,
+          studentId: x.studentId, uid: x.uid || '',
+          officialStudentId: String(student.studentId || x.studentId),
+          studentName: String(student.name || student.fullName || 'Student').slice(0, 100),
+          className: String(student.className || student.classId || student.class || '').slice(0, 100),
+          status: x.status || 'submitted', late: !!x.late,
+          receivedAt: x.receivedAt || admin.firestore.FieldValue.serverTimestamp(),
+          receivedAtMs: Number(x.receivedAtMs) || now()
+        };
+        await index.doc(indexId).create(row).catch((error) => {
+          if (error.code !== 6 && error.code !== 'already-exists') throw error;
+        });
+        const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+        return {
+          indexId, assignmentId: assignment.id, submissionId: x.submissionId,
+          studentId: x.studentId, officialStudentId: row.officialStudentId,
+          studentName: row.studentName, className: row.className,
+          status: row.status, late: row.late, receivedAt, marked: !!x.marked,
+          score: Number.isFinite(Number(x.score)) ? Number(x.score) : null
+        };
+      }));
+      submissions = legacyRows.sort((a, b) => String(b.receivedAt || '').localeCompare(String(a.receivedAt || ''))).slice(0, limit);
+    }
     res.set('Cache-Control', 'no-store');
     res.json({ assignment: { id: assignment.id, title: assignment.title, totalMarks: assignment.totalMarks, questionCount: assignment.questionCount }, submissions, next: snap.docs.length > limit && docs.length ? docs[docs.length - 1].id : null });
   }));
