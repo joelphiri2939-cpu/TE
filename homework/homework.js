@@ -250,6 +250,14 @@
         const busyId = busyState[0], setBusyId = busyState[1];
         const reloadState = useState(0);
         const reloadKey = reloadState[0], setReloadKey = reloadState[1];
+        const inboxState = useState({ items: [], loading: false, error: '', next: null });
+        const inbox = inboxState[0], setInbox = inboxState[1];
+        const submissionAssignmentState = useState('');
+        const submissionAssignment = submissionAssignmentState[0], setSubmissionAssignment = submissionAssignmentState[1];
+        const openedSubmissionState = useState(null);
+        const openedSubmission = openedSubmissionState[0], setOpenedSubmission = openedSubmissionState[1];
+        const detailState = useState({ loading: false, error: '', value: null });
+        const submissionDetail = detailState[0], setSubmissionDetail = detailState[1];
 
         useEffect(function () {
           if (activeTab === 'authoring') return;
@@ -271,6 +279,25 @@
           }
           return function () { active = false; };
         }, [activeTab, reloadKey]);
+
+        useEffect(function () {
+          if (activeTab !== 'submissions' || !data) return;
+          const available = assignments.items.filter(function (a) { return a.status !== 'archived'; });
+          if (!submissionAssignment) {
+            if (available.length) setSubmissionAssignment(available[0].id);
+            return;
+          }
+          let active = true;
+          setInbox(function (old) { return Object.assign({}, old, { loading: true, error: '' }); });
+          setOpenedSubmission(null);
+          setSubmissionDetail({ loading: false, error: '', value: null });
+          data.getTeacherSubmissions(submissionAssignment, { limit: 25 }).then(function (result) {
+            if (active) setInbox({ items: result.submissions || [], loading: false, error: '', next: result.next || null, assignment: result.assignment || null });
+          }).catch(function (error) {
+            if (active) setInbox({ items: [], loading: false, error: error && error.message ? error.message : 'Could not load student submissions.', next: null });
+          });
+          return function () { active = false; };
+        }, [activeTab, submissionAssignment, reloadKey, assignments.items]);
 
         const tabs = [
           { id: 'overview', label: 'Overview' },
@@ -420,7 +447,64 @@
             ${drafts.length ? html`<div className="tmh-list">${drafts.map(draftCard)}</div>` : html`<${EmptyState} icon="file" title="No saved drafts" description="Drafts are kept on this device and save automatically." action=${{ label: 'Create assignment', onClick: function () { openAuthoring(null); } }}/>`}
           </section>`;
         } else {
-          body = html`<section className="tmh-panel"><${EmptyState} icon="check" title="No submissions yet" description="Learner submissions and marking will appear here once learners can receive assignments."/></section>`;
+          const selectedAssignment = items.find(function (a) { return a.id === submissionAssignment; });
+          const answerEntries = submissionDetail.value && submissionDetail.value.answers
+            ? Object.keys(submissionDetail.value.answers).sort(function (a, b) { return Number(a) - Number(b); })
+            : [];
+          body = html`<section className="tmh-panel">
+            <div className="tmh-panel-head">
+              <div><h2>Student submissions</h2><p className="tmh-row-meta">Open an assignment to review the work learners have handed in.</p></div>
+              <button type="button" className="tmh-btn tmh-btn-sm tmh-btn-light" onClick=${function () { setReloadKey(function (n) { return n + 1; }); }}>Refresh</button>
+            </div>
+            ${!items.length && assignments.loading ? html`<div className="tmh-loading">Loading your assignments…</div>` : null}
+            ${items.length ? html`<div className="tmh-submission-toolbar">
+              <label for="tmh-submission-assignment">Assignment</label>
+              <select id="tmh-submission-assignment" value=${submissionAssignment} onChange=${function (e) { setSubmissionAssignment(e.target.value); }}>
+                ${items.filter(function (a) { return a.status !== 'archived'; }).map(function (a) { return html`<option key=${a.id} value=${a.id}>${a.title} · ${a.className || 'Class'}</option>`; })}
+              </select>
+            </div>` : null}
+            ${inbox.error ? html`<div className="tmh-notice tmh-notice-error" role="alert">${inbox.error}</div>` : null}
+            ${inbox.loading ? html`<div className="tmh-loading">Loading submissions…</div>` : null}
+            ${!inbox.loading && !inbox.error && submissionAssignment && !inbox.items.length ? html`<${EmptyState} icon="check" title="No submissions received" description="When students hand in this assignment, their work will appear here."/>` : null}
+            ${inbox.items.length ? html`<div className="tmh-submission-layout">
+              <div className="tmh-list">
+                ${inbox.items.map(function (row) { return html`<article className="tmh-row" key=${row.studentId}>
+                  <div className="tmh-row-main">
+                    <div className="tmh-row-title"><strong>${row.studentName}</strong><span className="tmh-chip tmh-chip-published">${row.status || 'Submitted'}</span>${row.late ? html`<span className="tmh-chip tmh-chip-incomplete">Late</span>` : null}</div>
+                    <div className="tmh-row-meta">Student ID: ${row.officialStudentId || row.studentId} · ${row.className || selectedAssignment && selectedAssignment.className || ''}</div>
+                    <div className="tmh-row-meta">Received ${dateText(row.receivedAt)}${row.marked && row.score !== null ? ' · ' + row.score + ' marks' : ''}</div>
+                  </div>
+                  <div className="tmh-row-actions"><button type="button" className="tmh-btn tmh-btn-sm tmh-btn-dark" onClick=${function () {
+                    setOpenedSubmission(row);
+                    setSubmissionDetail({ loading: true, error: '', value: null });
+                    data.getTeacherSubmission(row.assignmentId, row.studentId).then(function (result) {
+                      setSubmissionDetail({ loading: false, error: '', value: result.submission });
+                    }).catch(function (error) {
+                      setSubmissionDetail({ loading: false, error: error && error.message ? error.message : 'Could not open this submission.', value: null });
+                    });
+                  }}>Review answers</button></div>
+                </article>`; })}
+              </div>
+              ${openedSubmission ? html`<aside className="tmh-submission-detail">
+                <div className="tmh-panel-head"><div><h2>${openedSubmission.studentName}</h2><p className="tmh-row-meta">${openedSubmission.officialStudentId || openedSubmission.studentId} · ${dateText(openedSubmission.receivedAt)}</p></div><button type="button" className="tmh-link" onClick=${function () { setOpenedSubmission(null); setSubmissionDetail({ loading: false, error: '', value: null }); }}>Close</button></div>
+                ${submissionDetail.loading ? html`<div className="tmh-loading">Loading submitted answers…</div>` : null}
+                ${submissionDetail.error ? html`<div className="tmh-notice tmh-notice-error">${submissionDetail.error}</div>` : null}
+                ${submissionDetail.value ? html`<div className="tmh-answer-list">
+                  ${answerEntries.map(function (key) {
+                    const q = selectedAssignment && selectedAssignment.questions ? selectedAssignment.questions[Number(key)] : null;
+                    const answer = submissionDetail.value.answers[key];
+                    const shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
+                    return html`<article className="tmh-answer-card" key=${key}>
+                      <strong>Question ${Number(key) + 1}${q && q.marks ? ' · ' + q.marks + ' marks' : ''}</strong>
+                      ${q ? html`<p className="tmh-answer-question">${q.prompt || q.text || q.question || q.title || 'Question details are available in the assignment.'}</p>` : null}
+                      <div className="tmh-answer-value">${shown == null || shown === '' ? 'No answer supplied' : shown}</div>
+                    </article>`;
+                  })}
+                  ${!answerEntries.length ? html`<p className="tmh-row-meta">No answers were recorded in this submission.</p>` : null}
+                </div>` : null}
+              </aside>` : null}
+            </div>` : null}
+          </section>`;
         }
 
         return html`<div className=${'tmh-page' + (activeTab === 'authoring' ? ' is-authoring' : '')}>
