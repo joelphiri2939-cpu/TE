@@ -258,6 +258,12 @@
         const openedSubmission = openedSubmissionState[0], setOpenedSubmission = openedSubmissionState[1];
         const detailState = useState({ loading: false, error: '', value: null });
         const submissionDetail = detailState[0], setSubmissionDetail = detailState[1];
+        const markDraftState = useState({});
+        const markDrafts = markDraftState[0], setMarkDrafts = markDraftState[1];
+        const feedbackDraftState = useState('');
+        const feedbackDraft = feedbackDraftState[0], setFeedbackDraft = feedbackDraftState[1];
+        const markSavingState = useState(false);
+        const markSaving = markSavingState[0], setMarkSaving = markSavingState[1];
 
         useEffect(function () {
           if (activeTab === 'authoring') return;
@@ -400,6 +406,32 @@
           </article>`;
         };
 
+        function saveMarking(releaseFeedback) {
+          if (!openedSubmission || !submissionDetail.value || markSaving) return;
+          setMarkSaving(true);
+          data.saveTeacherMark(openedSubmission.assignmentId, openedSubmission.studentId, {
+            marksByQuestion: markDrafts,
+            feedback: feedbackDraft,
+            releaseFeedback: !!releaseFeedback
+          }).then(function (saved) {
+            return data.getTeacherSubmission(openedSubmission.assignmentId, openedSubmission.studentId).then(function (result) {
+              setSubmissionDetail({ loading: false, error: '', value: result.submission });
+              setMarkDrafts(Object.assign({}, result.submission.marksByQuestion || {}));
+              setFeedbackDraft(result.submission.feedback || '');
+              setInbox(function (old) {
+                return Object.assign({}, old, { items: old.items.map(function (row) {
+                  return row.studentId === openedSubmission.studentId
+                    ? Object.assign({}, row, { marked: true, score: saved.score })
+                    : row;
+                }) });
+              });
+              setNotice({ kind: 'success', text: releaseFeedback ? 'Marks saved and feedback released to the student.' : 'Marks saved. Feedback has not been released.' });
+            });
+          }).catch(function (error) {
+            setNotice({ kind: 'error', text: error && error.message ? error.message : 'Could not save the marking.' });
+          }).then(function () { setMarkSaving(false); });
+        }
+
         let body;
         if (activeTab === 'overview') {
           body = html`<div>
@@ -479,6 +511,8 @@
                     setSubmissionDetail({ loading: true, error: '', value: null });
                     data.getTeacherSubmission(row.assignmentId, row.studentId).then(function (result) {
                       setSubmissionDetail({ loading: false, error: '', value: result.submission });
+                      setMarkDrafts(Object.assign({}, result.submission.marksByQuestion || {}));
+                      setFeedbackDraft(result.submission.feedback || '');
                     }).catch(function (error) {
                       setSubmissionDetail({ loading: false, error: error && error.message ? error.message : 'Could not open this submission.', value: null });
                     });
@@ -489,18 +523,32 @@
                 <div className="tmh-panel-head"><div><h2>${openedSubmission.studentName}</h2><p className="tmh-row-meta">${openedSubmission.officialStudentId || openedSubmission.studentId} · ${dateText(openedSubmission.receivedAt)}</p></div><button type="button" className="tmh-link" onClick=${function () { setOpenedSubmission(null); setSubmissionDetail({ loading: false, error: '', value: null }); }}>Close</button></div>
                 ${submissionDetail.loading ? html`<div className="tmh-loading">Loading submitted answers…</div>` : null}
                 ${submissionDetail.error ? html`<div className="tmh-notice tmh-notice-error">${submissionDetail.error}</div>` : null}
-                ${submissionDetail.value ? html`<div className="tmh-answer-list">
-                  ${answerEntries.map(function (key) {
-                    const q = selectedAssignment && selectedAssignment.questions ? selectedAssignment.questions[Number(key)] : null;
-                    const answer = submissionDetail.value.answers[key];
-                    const shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
-                    return html`<article className="tmh-answer-card" key=${key}>
-                      <strong>Question ${Number(key) + 1}${q && q.marks ? ' · ' + q.marks + ' marks' : ''}</strong>
-                      ${q ? html`<p className="tmh-answer-question">${q.prompt || q.text || q.question || q.title || 'Question details are available in the assignment.'}</p>` : null}
-                      <div className="tmh-answer-value">${shown == null || shown === '' ? 'No answer supplied' : shown}</div>
-                    </article>`;
-                  })}
-                  ${!answerEntries.length ? html`<p className="tmh-row-meta">No answers were recorded in this submission.</p>` : null}
+                ${submissionDetail.value ? html`<div>
+                  <div className="tmh-answer-list">
+                    ${(submissionDetail.value.markingGuide || []).map(function (guide, index) {
+                      const key = String(index);
+                      const q = selectedAssignment && selectedAssignment.questions ? selectedAssignment.questions[index] : null;
+                      const answer = submissionDetail.value.answers[key];
+                      const shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
+                      const max = Number(guide.marks) || 0;
+                      return html`<article className="tmh-answer-card" key=${key}>
+                        <strong>Question ${index + 1} · ${max} marks</strong>
+                        ${q ? html`<p className="tmh-answer-question">${q.prompt || q.text || q.question || q.title || 'Question details are available in the assignment.'}</p>` : null}
+                        <div className="tmh-answer-value">${shown == null || shown === '' ? 'No answer supplied' : shown}</div>
+                        ${guide.expectedAnswer ? html`<p className="tmh-mark-guide"><strong>Expected answer:</strong> ${guide.expectedAnswer}</p>` : null}
+                        ${guide.rubric ? html`<p className="tmh-mark-guide"><strong>Marking guidance:</strong> ${guide.rubric}</p>` : null}
+                        <label className="tmh-mark-label">Awarded marks (0–${max})</label>
+                        <input className="tmh-mark-input" type="number" min="0" max=${max} step="0.5" value=${markDrafts[key] == null ? '' : markDrafts[key]} onChange=${function (e) { setMarkDrafts(function (old) { return Object.assign({}, old, { [key]: e.target.value }); }); }} />
+                      </article>`;
+                    })}
+                  </div>
+                  <label className="tmh-mark-label" for="tmh-mark-feedback">Feedback for the student</label>
+                  <textarea id="tmh-mark-feedback" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${feedbackDraft} onChange=${function (e) { setFeedbackDraft(e.target.value); }} placeholder="Write helpful feedback…"></textarea>
+                  <div className="tmh-mark-actions">
+                    <button type="button" className="tmh-btn tmh-btn-dark" disabled=${markSaving} onClick=${function () { saveMarking(false); }}>${markSaving ? 'Saving…' : 'Save marks'}</button>
+                    <button type="button" className="tmh-btn tmh-btn-primary" disabled=${markSaving || (submissionDetail.value.markingGuide || []).some(function (q, i) { return markDrafts[String(i)] == null || markDrafts[String(i)] === ''; })} onClick=${function () { saveMarking(true); }}>Save & release feedback</button>
+                  </div>
+                  ${submissionDetail.value.feedbackReleased ? html`<p className="tmh-row-meta">Feedback has been released to this student.</p>` : html`<p className="tmh-row-meta">Saved marks remain private until you release feedback.</p>`}
                 </div>` : null}
               </aside>` : null}
             </div>` : null}
