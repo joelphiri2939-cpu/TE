@@ -529,7 +529,19 @@
                       const key = String(index);
                       const q = selectedAssignment && selectedAssignment.questions ? selectedAssignment.questions[index] : null;
                       const answer = submissionDetail.value.answers[key];
-                      const shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
+                      const optionText = function (options, value) {
+                        const option = Array.isArray(options) ? options[Number(value)] : null;
+                        return option && typeof option === 'object' ? (option.text || option.label || String(value)) : (option == null ? String(value) : String(option));
+                      };
+                      let shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
+                      if (q && q.type === 'multiple_choice' && answer != null) shown = optionText(q.options, answer);
+                      if (q && q.type === 'multiple_select' && Array.isArray(answer)) shown = answer.map(function (v) { return optionText(q.options, v); }).join(', ');
+                      if (q && q.type === 'ordering' && Array.isArray(answer)) shown = answer.map(function (v) { return optionText(q.items, v); }).join(' → ');
+                      if (q && q.type === 'matching' && Array.isArray(answer)) shown = answer.map(function (v, i) {
+                        const left = Array.isArray(q.left) ? q.left[i] : null;
+                        const leftText = left && typeof left === 'object' ? (left.text || left.label || '') : String(left || '');
+                        return leftText + ' → ' + optionText(q.right || q.options, v);
+                      }).join(' · ');
                       const max = Number(guide.marks) || 0;
                       return html`<article className="tmh-answer-card" key=${key}>
                         <strong>Question ${index + 1} · ${max} marks</strong>
