@@ -625,6 +625,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       score += cleanMarks[String(index)];
     }
     const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
+    if (releaseFeedback && !complete) throw new HttpError(409, 'conflict', 'Complete marking every question before releasing feedback to the student.');
     const submissionRef = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${assignment.id}`);
     const indexId = crypto.createHash('sha256').update(assignment.id + ':' + req.params.studentId).digest('hex');
     const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${indexId}`);
