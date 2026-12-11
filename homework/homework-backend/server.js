@@ -616,6 +616,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (!/^(0|[1-9][0-9]*)$/.test(rawIndex)) throw bad('A question number is invalid.');
       const index = Number(rawIndex);
       const question = guide[index];
+      if (rawMark === '' || rawMark === null || rawMark === undefined) throw bad('Enter a mark or leave that question unmarked.');
       const mark = Number(rawMark);
       const maximum = Number(question && question.marks);
       if (!question || !Number.isFinite(mark) || !Number.isFinite(maximum) || mark < 0 || mark > maximum) {
