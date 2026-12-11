@@ -431,7 +431,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   }));
 
   app.post('/homework/submissions', requireUser, wrap(async (req, res) => {
-    const u = req.user; await verifyStudentRecord(u);
+    const u = req.user; const student = await verifyStudentRecord(u);
     const { assignmentId, submissionId, assignmentRevision, answers } = req.body || {};
     ids(assignmentId, submissionId);
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answers are invalid or too large.');
@@ -441,14 +441,25 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     // second client-generated ID from creating a second accepted attempt.
     const sRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId);
     const draftRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + assignmentId);
+    const indexId = crypto.createHash('sha256').update(assignmentId + ':' + u.studentId).digest('hex');
+    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${indexId}`);
     const receipt = await db().runTransaction(async (tx) => {
-      const aSnap = await tx.get(aRef); const sSnap = await tx.get(sRef);
+      const aSnap = await tx.get(aRef); const sSnap = await tx.get(sRef); const indexSnap = await tx.get(indexRef);
       if (sSnap.exists) {
         const existing = sSnap.data();
         if (existing.assignmentId !== assignmentId || existing.studentId !== u.studentId || existing.submissionId !== submissionId) {
           throw new HttpError(409, 'conflict', 'This homework has already been handed in.');
         }
         const receivedAt = existing.receivedAt && existing.receivedAt.toDate ? existing.receivedAt.toDate().toISOString() : null;
+        if (!indexSnap.exists) tx.create(indexRef, {
+          schoolId: u.schoolId, assignmentId, submissionId, studentId: u.studentId, uid: u.uid,
+          officialStudentId: u.officialStudentId || String(student.studentId || u.studentId),
+          studentName: String(student.name || student.fullName || 'Student').slice(0, 100),
+          className: String(student.className || student.classId || student.class || u.classId).slice(0, 100),
+          status: existing.status || 'submitted', late: !!existing.late,
+          receivedAt: existing.receivedAt || admin.firestore.FieldValue.serverTimestamp(),
+          receivedAtMs: Number(existing.receivedAtMs) || now()
+        });
         return { assignmentId, submissionId, status: existing.status || 'submitted', receivedAt, late: !!existing.late };
       }
       if (!aSnap.exists || !canReadAssignment(u, aSnap.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
@@ -460,14 +471,84 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (late && !assignment.allowLate) throw new HttpError(409, 'expired', 'The deadline has passed and late submissions are not allowed.');
       const receivedAt = admin.firestore.FieldValue.serverTimestamp();
       tx.create(sRef, {
-        assignmentId, submissionId, studentId: u.studentId, uid: u.uid,
+        assignmentId, submissionId, studentId: u.studentId, uid: u.uid, schoolId: u.schoolId,
         assignmentRevision: Number(assignmentRevision) || 0, answers,
+        status: 'submitted', late, receivedAt, receivedAtMs: now()
+      });
+      tx.create(indexRef, {
+        schoolId: u.schoolId, assignmentId, submissionId, studentId: u.studentId, uid: u.uid,
+        officialStudentId: u.officialStudentId || String(student.studentId || u.studentId),
+        studentName: String(student.name || student.fullName || 'Student').slice(0, 100),
+        className: String(student.className || student.classId || student.class || u.classId).slice(0, 100),
         status: 'submitted', late, receivedAt, receivedAtMs: now()
       });
       tx.delete(draftRef);
       return { assignmentId, submissionId, status: 'submitted', receivedAt: new Date(now()).toISOString(), late };
     });
     res.status(201).json(receipt);
+  }));
+
+  // ── Teacher submission inbox and secure answer retrieval ───────────────────
+  // Submission answers remain in each student's private record. This school-level
+  // index contains only listing metadata so teachers can page through a large class
+  // without scanning every student document or downloading every answer.
+  async function teacherAssignmentFor(u, assignmentId) {
+    const snap = await assignmentDoc(u.schoolId, assignmentId).get();
+    if (!snap.exists) throw new HttpError(404, 'not_found', 'That assignment could not be found.');
+    const assignment = { ...snap.data(), id: snap.id };
+    const owns = isTeacher(u) && assignment.teacherId === u.uid;
+    if (!owns && !isLeader(u)) throw new HttpError(403, 'forbidden', 'You cannot view submissions for this assignment.');
+    return assignment;
+  }
+
+  app.get('/homework/teacher/assignments/:assignmentId/submissions', requireUser, wrap(async (req, res) => {
+    const u = req.user;
+    ids(req.params.assignmentId);
+    const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 25));
+    const index = db().collection(`schools/${u.schoolId}/homeworkSubmissionIndex`);
+    let query = index.where('assignmentId', '==', assignment.id).orderBy('receivedAt', 'desc');
+    if (req.query.cursor) {
+      const cursorId = String(req.query.cursor);
+      if (!/^[a-f0-9]{64}$/.test(cursorId)) throw bad('The submission page cursor is invalid.');
+      const cursor = await index.doc(cursorId).get();
+      if (!cursor.exists || cursor.data().assignmentId !== assignment.id) throw bad('The submission page cursor is invalid.');
+      query = query.startAfter(cursor);
+    }
+    const snap = await query.limit(limit + 1).get();
+    const docs = snap.docs.slice(0, limit);
+    const submissions = docs.map((d) => {
+      const x = d.data();
+      const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+      return {
+        indexId: d.id, assignmentId: x.assignmentId, submissionId: x.submissionId,
+        studentId: x.studentId, officialStudentId: x.officialStudentId || '',
+        studentName: x.studentName || 'Student', className: x.className || '',
+        status: x.status || 'submitted', late: !!x.late, receivedAt,
+        marked: !!x.marked, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null
+      };
+    });
+    res.set('Cache-Control', 'no-store');
+    res.json({ assignment: { id: assignment.id, title: assignment.title, totalMarks: assignment.totalMarks, questionCount: assignment.questionCount }, submissions, next: snap.docs.length > limit && docs.length ? docs[docs.length - 1].id : null });
+  }));
+
+  app.get('/homework/teacher/assignments/:assignmentId/submissions/:studentId', requireUser, wrap(async (req, res) => {
+    const u = req.user;
+    ids(req.params.assignmentId, req.params.studentId);
+    await teacherAssignmentFor(u, req.params.assignmentId);
+    const ref = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${req.params.assignmentId}`);
+    const snap = await ref.get();
+    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().studentId !== req.params.studentId) {
+      throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
+    }
+    const x = snap.data();
+    const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+    res.set('Cache-Control', 'no-store');
+    res.json({ submission: {
+      assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
+      assignmentRevision: x.assignmentRevision, answers: x.answers || {},
+      status: x.status || 'submitted', late: !!x.late, receivedAt
+    }});
   }));
 
   // ── 1. issue upload URLs ───────────────────────────────────────────────────
