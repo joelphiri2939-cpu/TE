@@ -98,6 +98,17 @@
 #homework-root .tmh-empty-icon { display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--ink); border-radius: 50%; background: var(--lime); }
 #homework-root .tmh-loading { padding: 30px; text-align: center; color: var(--muted); }
 
+/* teacher submissions inbox */
+#homework-root .tmh-submission-toolbar { display: grid; gap: 6px; max-width: 520px; margin: 0 0 16px; }
+#homework-root .tmh-submission-toolbar label { font-size: 12px; font-weight: 700; color: var(--muted); }
+#homework-root .tmh-submission-toolbar select { width: 100%; min-height: 44px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font: inherit; }
+#homework-root .tmh-submission-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .9fr); gap: 14px; align-items: start; }
+#homework-root .tmh-submission-detail { min-width: 0; padding: 14px; border: 1px solid var(--ink); border-radius: 18px; background: #fafafa; }
+#homework-root .tmh-answer-list { display: grid; gap: 10px; max-height: 680px; overflow: auto; }
+#homework-root .tmh-answer-card { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+#homework-root .tmh-answer-card > strong { display: block; margin-bottom: 6px; }
+#homework-root .tmh-answer-question { margin: 0 0 10px !important; color: var(--muted); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#homework-root .tmh-answer-value { padding: 10px; border-radius: 10px; background: var(--grey); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* dialog */
 #homework-root .tmh-dialog-back { position: fixed; inset: 0; z-index: 3000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(25, 26, 35, .6); }
 #homework-root .tmh-dialog { width: min(100%, 420px); display: grid; gap: 12px; padding: 20px; border: 1px solid var(--ink); border-radius: 24px; background: #fff; }
