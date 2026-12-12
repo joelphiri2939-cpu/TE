@@ -94,6 +94,16 @@
         return call('POST', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
           '/submissions/' + encodeURIComponent(studentId) + '/mark', payload);
       },
+      // In-app notifications (teacher, school leader and student). Served by Render so the
+      // database rules and the one source of truth stay in one place.
+      getUnreadCount: function () { return call('GET', '/homework/notifications/unread-count'); },
+      listNotifications: function (options) {
+        options = options || {};
+        return call('GET', '/homework/notifications?limit=' + encodeURIComponent(options.limit || 30) +
+          (options.cursor ? '&cursor=' + encodeURIComponent(options.cursor) : ''));
+      },
+      markNotificationRead: function (id) { return call('POST', '/homework/notifications/' + encodeURIComponent(id) + '/read', {}); },
+      markAllNotificationsRead: function () { return call('POST', '/homework/notifications/read-all', {}); },
 
       // Direct browser to storage upload with progress. `target` comes from signUploads().
       uploadObject: function (target, blob, handlers) {
