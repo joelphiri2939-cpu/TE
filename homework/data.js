@@ -207,6 +207,19 @@
     });
   }
 
+  // Notifications: the database record is the source of truth; these only read and acknowledge it.
+  const notificationCall = function (operation, method, args) {
+    return guard(operation, function () {
+      identity();
+      if (!state.server || typeof state.server[method] !== 'function') throw makeError('not_configured', 'Notifications are not available.');
+      return state.server[method].apply(state.server, args || []);
+    });
+  };
+  const getUnreadNotificationCount = function () { return notificationCall('getUnreadNotificationCount', 'getUnreadCount'); };
+  const listNotifications = function (options) { return notificationCall('listNotifications', 'listNotifications', [options]); };
+  const markNotificationRead = function (id) { return notificationCall('markNotificationRead', 'markNotificationRead', [id]); };
+  const markAllNotificationsRead = function () { return notificationCall('markAllNotificationsRead', 'markAllNotificationsRead'); };
+
   function subscribeToAssignments(filters, callback) {
     filters = filters || {};
     let me;
@@ -613,6 +626,7 @@
     name: MODULE, version: VERSION,
     initialize: initialize, getStatus: getStatus, canPublish: canPublish,
     getAssignments: getAssignments, getAssignment: getAssignment, getTeacherSubmissions: getTeacherSubmissions, getTeacherSubmission: getTeacherSubmission, saveTeacherMark: saveTeacherMark, subscribeToAssignments: subscribeToAssignments,
+    getUnreadNotificationCount: getUnreadNotificationCount, listNotifications: listNotifications, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead,
     publishAssignment: publishAssignment, updateAssignment: updateAssignment,
     changeAssignmentStatus: changeAssignmentStatus, archiveAssignment: archiveAssignment, deleteAssignment: deleteAssignment,
     uploadDiagramPackage: uploadDiagramPackage, getDiagramPackage: getDiagramPackage, getResource: getResource,
