@@ -3,7 +3,7 @@
 // so live data is never served stale. Bump CACHE_VERSION on every deploy so
 // old caches get cleaned up and users get the new build.
 
-const CACHE_VERSION = 'teachmate-v9';
+const CACHE_VERSION = 'teachmate-v10';
 const CACHE_NAME = `${CACHE_VERSION}-shell`;
 
 // Add every file that makes up the app shell. Keep this list in sync with
