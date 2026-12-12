@@ -39,7 +39,7 @@
 /* page */
 #homework-root .tmh-page { background: #fff; border: 1px solid var(--ink); border-radius: 26px; padding: clamp(14px, 3vw, 28px); box-shadow: 0 5px 0 var(--ink); max-width: 1200px; margin: 0 auto 6px; }
 #homework-root .tmh-page.is-authoring { padding: 0; border: 0; box-shadow: none; background: none; max-width: none; margin: 0; }
-#homework-root .tmh-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+
 #homework-root .tmh-title { font-size: clamp(26px, 4vw, 34px); display: inline-block; background: var(--lime); padding: 0 10px; border-radius: 8px; }
 #homework-root .tmh-sub { margin-top: 8px; color: var(--muted); }
 
@@ -133,3 +133,74 @@
 @media (prefers-reduced-motion: reduce) {
   #homework-root * { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+
+/* ───────── Redesign: hero, notifications, marking workspace ─────────
+   TeachMate's page-level styles target bare header/h1 elements. The banner is a div now and
+   everything below is scoped, so nothing orange can leak into this module again. */
+#homework-root { --blue: #2f6bff; --orange: #ff7a3d; --green: #1a9e4a; }
+#homework-root .tmh-head { position: relative; display: grid; grid-template-columns: 1fr; gap: 12px; align-items: center; margin: 0 0 18px; padding: clamp(16px, 3vw, 28px); background: #fff7ef; border: 1px solid var(--ink); border-radius: 22px; box-shadow: 0 4px 0 var(--ink); overflow: visible; color: var(--ink); }
+#homework-root .tmh-head-copy { min-width: 0; }
+#homework-root .tmh-eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--blue); margin-bottom: 6px; }
+#homework-root .tmh-title { display: block; background: none; padding: 0; font-size: clamp(24px, 4.4vw, 38px); line-height: 1.1; letter-spacing: -.02em; max-width: 16ch; }
+#homework-root .tmh-title::after { content: ''; display: block; width: 74px; height: 8px; margin-top: 10px; background: var(--lime); border: 1px solid var(--ink); border-radius: 99px; }
+#homework-root .tmh-sub { max-width: 52ch; }
+#homework-root .tmh-head-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+#homework-root .tmh-hero-art { display: none; width: 100%; max-width: 300px; height: auto; justify-self: end; }
+@media (min-width: 720px) { #homework-root .tmh-head { grid-template-columns: 1.3fr 1fr; } #homework-root .tmh-hero-art { display: block; } }
+
+#homework-root .tmh-bell { position: relative; }
+#homework-root .tmh-bell-btn { position: relative; display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); }
+#homework-root .tmh-bell-badge { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 99px; background: var(--orange); color: #fff; border: 1px solid var(--ink); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+#homework-root .tmh-bell-panel { position: absolute; z-index: 30; top: 52px; left: 0; width: min(360px, calc(100vw - 48px)); max-height: 70vh; overflow: auto; background: #fff; border: 1px solid var(--ink); border-radius: 16px; box-shadow: 0 5px 0 var(--ink); padding: 12px; }
+#homework-root .tmh-bell-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+#homework-root .tmh-bell-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#homework-root .tmh-bell-item { display: grid; gap: 2px; width: 100%; text-align: left; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 12px; color: var(--ink); }
+#homework-root .tmh-bell-item.is-unread { background: #eef3ff; border-color: var(--blue); }
+#homework-root .tmh-bell-item span { color: var(--muted); font-size: 13px; }
+#homework-root .tmh-bell-item em { font-style: normal; font-size: 12px; color: var(--muted); }
+#homework-root .tmh-bell-empty { color: var(--muted); padding: 10px 2px; }
+
+#homework-root .tmh-state { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 99px; border: 1px solid var(--ink); font-size: 12px; font-weight: 700; background: var(--grey); white-space: nowrap; }
+#homework-root .tmh-state-in_progress { background: #fff0d9; }
+#homework-root .tmh-state-ready_to_release { background: #dce8ff; }
+#homework-root .tmh-state-released { background: var(--lime); }
+#homework-root .tmh-state-warn { background: #ffe1d3; }
+
+#homework-root .tmh-ws { display: grid; gap: 12px; }
+#homework-root .tmh-ws-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; background: var(--ink); color: #fff; border-radius: 14px; }
+#homework-root .tmh-ws-score strong { font-size: 28px; color: var(--lime); margin-right: 6px; }
+#homework-root .tmh-ws-score span { opacity: .85; }
+#homework-root .tmh-ws-bar .tmh-state { color: var(--ink); }
+#homework-root .tmh-ws-note { color: var(--muted); font-size: 13px; }
+#homework-root .tmh-q-list { display: grid; gap: 12px; }
+#homework-root .tmh-q { border: 1px solid var(--ink); border-radius: 16px; padding: 14px; background: #fff; box-shadow: 0 3px 0 var(--ink); }
+#homework-root .tmh-q.has-error { border-color: var(--red); box-shadow: 0 3px 0 var(--red); }
+#homework-root .tmh-q-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+#homework-root .tmh-q-no { background: var(--blue); color: #fff; border-radius: 8px; padding: 2px 9px; font-weight: 700; }
+#homework-root .tmh-q-type { text-transform: capitalize; color: var(--muted); font-size: 12px; }
+#homework-root .tmh-q-max { margin-left: auto; font-weight: 700; }
+#homework-root .tmh-q-prompt { font-weight: 600; margin-bottom: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#homework-root .tmh-q-label { font-size: 12px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+#homework-root .tmh-answer-value { padding: 10px 12px; background: var(--grey); border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#homework-root .tmh-answer-value.is-empty { color: var(--muted); font-style: italic; }
+#homework-root .tmh-q-guide { margin-top: 10px; padding: 8px 12px; background: #fffbe6; border: 1px dashed #c9a400; border-radius: 12px; font-size: 13px; }
+#homework-root .tmh-q-guide summary { cursor: pointer; font-weight: 700; }
+#homework-root .tmh-q-grade { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 12px; }
+@media (min-width: 560px) { #homework-root .tmh-q-grade { grid-template-columns: 150px 1fr; } }
+#homework-root .tmh-mark-label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 4px; }
+#homework-root .tmh-mark-feedback, #homework-root textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font: 400 15px/1.4 inherit; font-family: inherit; color: var(--ink); background: #fff; resize: vertical; min-height: 44px; }
+#homework-root textarea:focus { border-color: var(--ink); outline: none; box-shadow: 0 3px 0 var(--ink); }
+#homework-root .tmh-q.has-error .tmh-mark-input { border-color: var(--red); }
+#homework-root .tmh-field-error { color: var(--red); font-size: 12px; font-weight: 600; margin-top: 4px; }
+#homework-root .tmh-field-hint { color: var(--muted); font-size: 12px; margin-top: 4px; }
+#homework-root .tmh-check { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+#homework-root .tmh-check input { width: 20px; min-height: 20px; height: 20px; padding: 0; }
+#homework-root .tmh-reason { padding: 12px; background: #fff0e8; border: 1px solid var(--orange); border-radius: 14px; }
+#homework-root .tmh-sticky { position: sticky; bottom: 0; z-index: 5; padding: 10px 0; background: linear-gradient(to top, #fff 70%, rgba(255,255,255,0)); }
+#homework-root .tmh-history { font-size: 13px; padding: 8px 12px; background: var(--grey); border-radius: 12px; }
+#homework-root .tmh-history ul { margin: 8px 0 0; padding-left: 18px; }
+#homework-root .tmh-history li { margin-bottom: 6px; }
+@media (prefers-reduced-motion: reduce) { #homework-root * { transition: none !important; animation: none !important; } }
+#homework-root .tmh-submission-layout { grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); }
+@media (max-width: 900px) { #homework-root .tmh-submission-layout { grid-template-columns: 1fr; } }
