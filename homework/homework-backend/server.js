@@ -40,11 +40,183 @@ class HttpError extends Error {
 }
 const bad = (message) => new HttpError(400, 'invalid', message);
 
+// ── Marking, results and notification helpers (pure functions) ───────────────
+const sha = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
+const notificationId = (key) => 'n_' + sha(key).slice(0, 40);
+const round2 = (n) => Math.round(n * 100) / 100;
+const MARK_TEXT = /^[0-9]+(\.[0-9]{1,2})?$/;
+const QUESTION_INDEX = /^(0|[1-9][0-9]{0,2})$/;
+const LIMITS_MARKING = { feedback: 5000, questionFeedback: 2000, reason: 500, answerKeys: 200, answerText: 30000, audit: 60 };
+
+function optionText(options, value) {
+  const option = Array.isArray(options) ? options[Number(value)] : null;
+  if (option && typeof option === 'object') return String(option.text || option.label || value);
+  return option == null ? String(value) : String(option);
+}
+
+// Turns any supported answer into readable text. Used for the released result so
+// the student sees words ("Heart, Lungs"), not option numbers.
+function readableAnswer(question, answer) {
+  if (answer === undefined || answer === null || answer === '') return '';
+  const q = question || {};
+  const type = String(q.type || '');
+  let text;
+  if (type === 'multiple_choice') text = optionText(q.options, answer);
+  else if (type === 'multiple_select' && Array.isArray(answer)) text = answer.map((v) => optionText(q.options, v)).join(', ');
+  else if (type === 'ordering' && Array.isArray(answer)) text = answer.map((v) => optionText(q.items, v)).join(' → ');
+  else if (type === 'matching' && Array.isArray(answer)) {
+    text = answer.map((v, i) => {
+      const left = Array.isArray(q.left) ? q.left[i] : null;
+      const leftText = left && typeof left === 'object' ? String(left.text || left.label || '') : String(left || '');
+      return leftText + ' → ' + optionText(q.right || q.options, v);
+    }).join(' · ');
+  } else text = typeof answer === 'string' ? answer : JSON.stringify(answer);
+  return String(text).slice(0, 4000);
+}
+
+// Strict mark parsing: a blank is never zero; negatives, exponents, NaN and Infinity are rejected.
+function parseMarks(marks, guide) {
+  if (!marks || typeof marks !== 'object' || Array.isArray(marks) || Object.keys(marks).length > 100) throw bad('The marks are invalid.');
+  const clean = {};
+  for (const [rawIndex, rawMark] of Object.entries(marks)) {
+    if (!QUESTION_INDEX.test(rawIndex)) throw bad('A question number is invalid.');
+    const index = Number(rawIndex);
+    const question = guide[index];
+    const label = 'question ' + (index + 1);
+    if (!question) throw bad('Question ' + (index + 1) + ' does not exist in this assignment.');
+    if (rawMark === '' || rawMark === null || rawMark === undefined) throw bad('Enter a mark for ' + label + ' or leave it unmarked.');
+    if (typeof rawMark !== 'number' && typeof rawMark !== 'string') throw bad('The mark for ' + label + ' must be a number.');
+    const text = String(rawMark).trim();
+    if (text.startsWith('-')) throw bad('The mark for ' + label + ' cannot be negative.');
+    if (!MARK_TEXT.test(text)) throw bad('The mark for ' + label + ' must be a number such as 3 or 3.5.');
+    const mark = Number(text);
+    const maximum = Number(question.marks);
+    if (!Number.isFinite(maximum)) throw bad('Question ' + (index + 1) + ' has no maximum mark.');
+    if (mark > maximum) throw bad('The mark for ' + label + ' cannot be more than ' + maximum + '.');
+    clean[String(index)] = round2(mark);
+  }
+  return clean;
+}
+
+function parseQuestionFeedback(value, guide) {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 100) throw bad('The question feedback is invalid.');
+  const clean = {};
+  for (const [rawIndex, rawText] of Object.entries(value)) {
+    if (!QUESTION_INDEX.test(rawIndex) || !guide[Number(rawIndex)]) throw bad('Feedback was supplied for a question that does not exist.');
+    if (typeof rawText !== 'string') throw bad('Question feedback must be text.');
+    const text = rawText.trim();
+    if (text.length > LIMITS_MARKING.questionFeedback) throw bad('Feedback for question ' + (Number(rawIndex) + 1) + ' must be ' + LIMITS_MARKING.questionFeedback + ' characters or fewer.');
+    if (text) clean[String(rawIndex)] = text;
+  }
+  return clean;
+}
+
+const sortedObject = (obj) => Object.keys(obj || {}).sort((a, b) => Number(a) - Number(b)).reduce((acc, k) => { acc[k] = obj[k]; return acc; }, {});
+const contentHash = (marks, questionFeedback, overall, shareModelAnswers) =>
+  sha(JSON.stringify({ m: sortedObject(marks), q: sortedObject(questionFeedback), o: overall, s: !!shareModelAnswers }));
+
+const toIso = (value) => (value && value.toDate ? value.toDate().toISOString() : null);
+const isoOrNull = (value) => (typeof value === 'string' ? value : toIso(value));
+
+// What a student may see of a released result. An allow-list, never a spread of the stored document.
+function studentResult(r) {
+  return {
+    assignmentId: r.assignmentId, version: r.version, status: 'released',
+    assignmentTitle: r.assignmentTitle || '', subject: r.subject || '', teacherName: r.teacherName || '',
+    submittedAt: toIso(r.submittedAt), markedAt: toIso(r.markedAt), releasedAt: toIso(r.releasedAt), late: !!r.late,
+    totalAwarded: r.totalAwarded, totalPossible: r.totalPossible, percentage: r.percentage,
+    overallFeedback: r.overallFeedback || '',
+    correction: r.correction ? { reason: r.correction.reason, correctedAt: toIso(r.releasedAt) } : null,
+    questions: (r.questions || []).map((q) => ({
+      index: q.index, type: q.type, prompt: q.prompt, maxMarks: q.maxMarks, awarded: q.awarded,
+      answerText: q.answerText, feedback: q.feedback || '', modelAnswer: q.modelAnswer || null
+    }))
+  };
+}
+
+// What a student may see of their submission record: only the released summary, never the working copy.
+function studentSubmissionView(x, receivedAt) {
+  const r = x.releasedSummary || (x.feedbackReleased ? { version: 0, score: x.score, total: null, percentage: null, feedback: x.feedback } : null);
+  return {
+    assignmentId: x.assignmentId, submissionId: x.submissionId, status: r ? 'marked' : 'submitted', receivedAt, late: !!x.late,
+    feedbackReleased: !!r, resultStatus: r ? 'released' : 'submitted', releasedVersion: r ? (Number(r.version) || 0) : 0,
+    score: r && r.score !== undefined ? r.score : null, totalPossible: r && r.total ? r.total : null,
+    percentage: r && r.percentage !== undefined ? r.percentage : null, feedback: r ? (r.feedback || '') : null
+  };
+}
+
 function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now() }) {
   const app = express();
   app.use(express.json({ limit: '1mb' }));
   app.use(cors({ origin: allowedOrigin === '*' ? '*' : allowedOrigin.split(',').map((o) => o.trim()) }));
   const db = () => admin.firestore();
+
+  app.set('trust proxy', 1); // Render sits behind a proxy; req.ip must be the caller, not the proxy
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY' });
+    next();
+  });
+  if (allowedOrigin === '*') console.warn('[Homework Backend] ALLOWED_ORIGIN is not set: any website can call this API. Set it on Render.');
+
+  // ── per-route limits (in memory: resets on redeploy and is per instance — a
+  //    safety net against loops, double taps and scripts, not metering). Keyed by
+  //    the verified user, or by IP for unauthenticated routes.
+  const buckets = new Map();
+  function hit(name, key, max, windowMs = 60000) {
+    const t = now();
+    const id = name + ':' + key;
+    const recent = (buckets.get(id) || []).filter((x) => t - x < windowMs);
+    recent.push(t); buckets.set(id, recent);
+    if (buckets.size > 20000) for (const [k, v] of buckets) if (!v.some((x) => t - x < windowMs)) buckets.delete(k);
+    return recent.length > max;
+  }
+  const rateLimit = (name, max) => (req, res, next) => {
+    if (hit(name, req.user ? req.user.uid : req.ip, max)) {
+      res.set('Retry-After', '30');
+      return next(new HttpError(429, 'rate_limited', 'Too many requests. Wait a moment and try again.'));
+    }
+    next();
+  };
+
+  // ── audit trail (written by this server only; Firestore rules deny clients) ─
+  const auditCollection = (schoolId) => db().collection(`schools/${schoolId}/homeworkAudit`);
+  function auditEntry(tx, u, type, fields) {
+    const ref = auditCollection(u.schoolId).doc();
+    tx.set(ref, Object.assign({
+      type, schoolId: u.schoolId, actorUid: u.uid, actorRole: u.role, at: admin.firestore.FieldValue.serverTimestamp()
+    }, fields));
+    return ref;
+  }
+  // Authorization failures are recorded without answers or tokens, and throttled so
+  // they cannot be used to fill the database.
+  function auditDenied(u, route, assignmentId) {
+    if (hit('auditdenied', u.uid + ':' + route, 3)) return;
+    auditCollection(u.schoolId).add({
+      type: 'authorization_failed', schoolId: u.schoolId, actorUid: u.uid, actorRole: u.role, route, assignmentId: assignmentId || null,
+      at: admin.firestore.FieldValue.serverTimestamp()
+    }).catch(() => {});
+    console.warn('[Homework Backend] authorization failed', route, u.uid);
+  }
+
+  // ── in-app notifications: users/{uid}/notifications/{deterministic id} ─────
+  // Created inside the same transaction as the business change, so a notification
+  // exists if and only if the submission or release really committed, and a retry
+  // can never create a second one (same key, same document).
+  const notificationRef = (uid, id) => db().doc(`users/${uid}/notifications/${id}`);
+  function notificationDoc(fields) {
+    return Object.assign({
+      status: 'delivered', isRead: false, readAt: null, createdAt: admin.firestore.FieldValue.serverTimestamp()
+    }, fields);
+  }
+  const notificationView = (d) => {
+    const x = d.data();
+    return {
+      id: d.id, type: x.type, title: x.title, message: x.message, isRead: !!x.isRead, createdAt: toIso(x.createdAt),
+      readAt: toIso(x.readAt), assignmentId: x.assignmentId || null, studentId: x.studentId || null, link: x.link || null
+    };
+  };
 
   // ── per-user rate limit (resets on redeploy; a safety net, not metering) ──
   const log = new Map();
@@ -78,7 +250,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const profileSnap = await db().doc(`users/${decoded.uid}`).get();
       if (!profileSnap.exists) throw new HttpError(403, 'forbidden', 'No school profile for this account.');
       const p = profileSnap.data();
-      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), officialStudentId: String(p.officialStudentId || ''), classId: String(p.classId || '') };
+      req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), officialStudentId: String(p.officialStudentId || ''), classId: String(p.classId || ''), name: String(p.name || p.fullName || p.displayName || '').slice(0, 100) };
       if (!req.user.schoolId) throw new HttpError(403, 'forbidden', 'This account is not linked to a school.');
       next();
     } catch (e) { next(e); }
@@ -173,7 +345,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
 
 
   // ── Public school and canonical Student ID verification ──────────────────
-  app.post('/homework/schools/verify', wrap(async (req, res) => {
+  app.post('/homework/schools/verify', rateLimit('public', 60), wrap(async (req, res) => {
     const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
     const key = 'public-verify-ip:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
     if (limitedLogin(key)) throw new HttpError(429, 'rate_limited', 'Too many verification attempts. Wait a minute and try again.');
@@ -184,7 +356,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     res.json({ verified: true, school: { id: school.id, name: String(school.data().name || 'School').slice(0, 120) } });
   }));
 
-  app.post('/homework/students/verify', wrap(async (req, res) => {
+  app.post('/homework/students/verify', rateLimit('public', 60), wrap(async (req, res) => {
     const code = String((req.body || {}).schoolCode || '').trim().toUpperCase();
     const suppliedId = String((req.body || {}).studentId || '').trim();
     const key = 'public-verify-ip:' + String(req.ip || (req.socket && req.socket.remoteAddress) || 'unknown');
@@ -203,7 +375,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   // ── Student self-registration after school and Student ID verification ──
   // Functional onboarding path for development. Student ID alone is not a
   // sufficient identity proof for production; add a second factor before launch.
-  app.post('/homework/student-auth/register', wrap(async (req, res) => {
+  app.post('/homework/student-auth/register', rateLimit('public', 60), wrap(async (req, res) => {
     const { schoolCode, studentId: suppliedId, password } = req.body || {};
     const code = String(schoolCode || '').trim().toUpperCase();
     const loginId = String(suppliedId || '').trim();
@@ -418,7 +590,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await db().collection(studentSubcollection(u, 'homeworkSubmissions')).orderBy('receivedAt', 'desc').limit(100).get();
     res.json({ submissions: snap.docs.map((d) => {
       const x = d.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
-      return { assignmentId: x.assignmentId, submissionId: x.submissionId, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null };
+      return studentSubmissionView(x, receivedAt);
     }) });
   }));
 
@@ -427,14 +599,16 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const snap = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.assignmentId).get();
     if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().submissionId !== req.params.submissionId) return res.json({ submission: null });
     const x = snap.data(); const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
-    res.json({ submission: { assignmentId: x.assignmentId, submissionId: x.submissionId, status: x.status, receivedAt, late: !!x.late, feedbackReleased: !!x.feedbackReleased, score: x.feedbackReleased ? x.score : null, feedback: x.feedbackReleased ? x.feedback : null } });
+    res.json({ submission: studentSubmissionView(x, receivedAt) });
   }));
 
-  app.post('/homework/submissions', requireUser, wrap(async (req, res) => {
+  app.post('/homework/submissions', requireUser, rateLimit('submit', 12), wrap(async (req, res) => {
     const u = req.user; const student = await verifyStudentRecord(u);
     const { assignmentId, submissionId, assignmentRevision, answers } = req.body || {};
     ids(assignmentId, submissionId);
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answers are invalid or too large.');
+    if (Object.keys(answers).length > LIMITS_MARKING.answerKeys || Object.keys(answers).some((k) => !QUESTION_INDEX.test(k))) throw bad('The answers are invalid or too large.');
+    if (Object.values(answers).some((v) => typeof v === 'string' && v.length > LIMITS_MARKING.answerText)) throw bad('One of your answers is too long.');
     const aRef = assignmentDoc(u.schoolId, assignmentId);
     // One accepted submission per student per assignment. The assignment ID is
     // the document key; submissionId makes retries idempotent and prevents a
@@ -483,6 +657,23 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         status: 'submitted', late, receivedAt, receivedAtMs: now()
       });
       tx.delete(draftRef);
+      // The teacher's notification is written in this same transaction: it exists only if the
+      // submission committed, and its id is derived from (assignment, student), so a retry,
+      // double tap or lost response can never create a second one.
+      if (assignment.teacherId) {
+        const key = `submission:${assignmentId}:${u.studentId}`;
+        const nid = notificationId(key);
+        const studentName = String(student.name || student.fullName || 'Student').slice(0, 100);
+        const className = String(student.className || student.classId || student.class || u.classId).slice(0, 100);
+        tx.set(notificationRef(assignment.teacherId, nid), notificationDoc({
+          notificationId: nid, recipientUid: assignment.teacherId, recipientRole: 'teacher', schoolId: u.schoolId,
+          type: 'homework_submission_received', title: 'New homework submission',
+          message: studentName + ' \u00b7 ' + className + ' \u00b7 ' + String(assignment.title || 'Homework'),
+          assignmentId, submissionId, studentId: u.studentId, teacherId: assignment.teacherId, submittedAtMs: now(), late,
+          deduplicationKey: key, link: { type: 'submission', assignmentId, studentId: u.studentId }
+        }));
+      }
+      auditEntry(tx, u, 'submission_created', { assignmentId, studentId: u.studentId, submissionId, details: { late } });
       return { assignmentId, submissionId, status: 'submitted', receivedAt: new Date(now()).toISOString(), late };
     });
     res.status(201).json(receipt);
@@ -492,16 +683,16 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   // Submission answers remain in each student's private record. This school-level
   // index contains only listing metadata so teachers can page through a large class
   // without scanning every student document or downloading every answer.
-  async function teacherAssignmentFor(u, assignmentId) {
+  async function teacherAssignmentFor(u, assignmentId, route) {
     const snap = await assignmentDoc(u.schoolId, assignmentId).get();
     if (!snap.exists) throw new HttpError(404, 'not_found', 'That assignment could not be found.');
     const assignment = { ...snap.data(), id: snap.id };
     const owns = isTeacher(u) && assignment.teacherId === u.uid;
-    if (!owns && !isLeader(u)) throw new HttpError(403, 'forbidden', 'You cannot view submissions for this assignment.');
+    if (!owns && !isLeader(u)) { auditDenied(u, route || 'teacher_assignment', assignmentId); throw new HttpError(403, 'forbidden', 'You cannot view submissions for this assignment.'); }
     return assignment;
   }
 
-  app.get('/homework/teacher/assignments/:assignmentId/submissions', requireUser, wrap(async (req, res) => {
+  app.get('/homework/teacher/assignments/:assignmentId/submissions', requireUser, rateLimit('teacherList', 60), wrap(async (req, res) => {
     const u = req.user;
     ids(req.params.assignmentId);
     const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
@@ -525,7 +716,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         studentId: x.studentId, officialStudentId: x.officialStudentId || '',
         studentName: x.studentName || 'Student', className: x.className || '',
         status: x.status || 'submitted', late: !!x.late, receivedAt,
-        marked: !!x.marked, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null
+        marked: !!x.marked, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null,
+        resultStatus: x.resultStatus || (x.feedbackReleased ? 'released' : x.marked ? 'in_progress' : 'not_marked'), feedbackReleased: !!x.feedbackReleased
       };
     });
     // Transitional compatibility: older accepted submissions predate the index.
@@ -570,87 +762,278 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     res.json({ assignment: { id: assignment.id, title: assignment.title, totalMarks: assignment.totalMarks, questionCount: assignment.questionCount }, submissions, next: snap.docs.length > limit && docs.length ? docs[docs.length - 1].id : null });
   }));
 
-  app.get('/homework/teacher/assignments/:assignmentId/submissions/:studentId', requireUser, wrap(async (req, res) => {
+  app.get('/homework/teacher/assignments/:assignmentId/submissions/:studentId', requireUser, rateLimit('teacherOpen', 120), wrap(async (req, res) => {
     const u = req.user;
     ids(req.params.assignmentId, req.params.studentId);
-    const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
-    const ref = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${req.params.assignmentId}`);
+    const assignment = await teacherAssignmentFor(u, req.params.assignmentId, 'open_submission');
+    const studentId = req.params.studentId;
+    const ref = db().doc(`schools/${u.schoolId}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
     const snap = await ref.get();
-    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().studentId !== req.params.studentId) {
+    if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().studentId !== studentId) {
       throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
     }
-    const keyRef = db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`);
-    const keySnap = await keyRef.get();
+    const keySnap = await db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
+    const indexSnap = await db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`).get();
+    const versionsSnap = await db().collection(`schools/${u.schoolId}/students/${studentId}/homeworkResults/${assignment.id}/versions`).orderBy('version', 'desc').limit(20).get();
     const x = snap.data();
-    const receivedAt = x.receivedAt && x.receivedAt.toDate ? x.receivedAt.toDate().toISOString() : null;
+    const student = indexSnap.exists ? indexSnap.data() : {};
+    const guide = keySnap.exists && Array.isArray(keySnap.data().questions) ? keySnap.data().questions : [];
+    const totalPossible = guide.reduce((s, q) => s + (Number(q && q.marks) || 0), 0);
+    const score = Number.isFinite(Number(x.score)) && x.score !== null && x.score !== undefined ? Number(x.score) : null;
+    const releasedVersion = Number(x.releasedVersion) || 0;
+    const released = !!(x.releasedSummary || x.feedbackReleased);
+    const resultStatus = x.resultStatus || (released ? 'released' : x.marked ? (x.markingStatus === 'complete' ? 'ready_to_release' : 'in_progress') : 'not_marked');
     res.set('Cache-Control', 'no-store');
     res.json({ submission: {
       assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
+      officialStudentId: student.officialStudentId || '', studentName: student.studentName || 'Student', className: student.className || '',
       assignmentRevision: x.assignmentRevision, answers: x.answers || {},
-      marksByQuestion: x.marksByQuestion || {}, score: Number.isFinite(Number(x.score)) ? Number(x.score) : null,
-      feedback: x.feedback || '', feedbackReleased: !!x.feedbackReleased,
+      marksByQuestion: x.marksByQuestion || {}, questionFeedback: x.questionFeedback || {}, shareModelAnswers: !!x.shareModelAnswers,
+      score, totalMarks: totalPossible, percentage: score !== null && totalPossible > 0 ? round2(score / totalPossible * 100) : null,
+      feedback: x.feedback || '', feedbackReleased: released,
       marked: !!x.marked, markingStatus: x.markingStatus || 'unmarked',
-      status: x.status || 'submitted', late: !!x.late, receivedAt,
-      markingGuide: keySnap.exists && Array.isArray(keySnap.data().questions) ? keySnap.data().questions : [],
-      totalMarks: Number(assignment.totalMarks) || 0
+      resultStatus, markVersion: Number(x.markVersion) || 0, releasedVersion,
+      hasUnreleasedChanges: released && x.releasedHash !== x.contentHash,
+      releasedAt: x.releasedSummary ? toIso(x.releasedSummary.releasedAt) : null,
+      status: x.status || 'submitted', late: !!x.late, receivedAt: toIso(x.receivedAt),
+      markingGuide: guide,
+      assignment: { title: assignment.title || '', subject: assignment.subject || '', className: assignment.className || '', dueAt: assignment.dueAt || null },
+      questions: Array.isArray(assignment.questions) ? assignment.questions : [],
+      history: versionsSnap.docs.map((d) => {
+        const v = d.data();
+        return { version: v.version, releasedAt: toIso(v.releasedAt), score: v.totalAwarded, totalPossible: v.totalPossible, reason: v.correction ? v.correction.reason : '' };
+      })
     }});
   }));
 
-  app.post('/homework/teacher/assignments/:assignmentId/submissions/:studentId/mark', requireUser, wrap(async (req, res) => {
+  // Save marks (private) or save-and-release (publishes an immutable version).
+  //  - Saving never changes what the student can see.
+  //  - A release writes a new immutable version, the student's latest result, an
+  //    audit entry and the student's notification in ONE transaction.
+  //  - Releases are idempotent (same releaseRequestId, or unchanged content, is a no-op).
+  //  - Changing a released result needs a reason, bumps the version and notifies again.
+  //  - expectedVersion stops two sessions silently overwriting each other.
+  app.post('/homework/teacher/assignments/:assignmentId/submissions/:studentId/mark', requireUser, rateLimit('mark', 60), wrap(async (req, res) => {
     const u = req.user;
     ids(req.params.assignmentId, req.params.studentId);
-    const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
+    const assignment = await teacherAssignmentFor(u, req.params.assignmentId, 'mark_submission');
+    const studentId = req.params.studentId;
     const body = req.body || {};
-    const marks = body.marksByQuestion;
-    const feedback = typeof body.feedback === 'string' ? body.feedback : '';
+    if (body.feedback !== undefined && typeof body.feedback !== 'string') throw bad('Feedback must be text.');
+    const overall = (body.feedback || '').trim();
+    if (overall.length > LIMITS_MARKING.feedback) throw bad('Feedback must be 5,000 characters or fewer.');
     const releaseFeedback = body.releaseFeedback === true;
-    if (!marks || typeof marks !== 'object' || Array.isArray(marks) || Object.keys(marks).length > 100) throw bad('The marks are invalid.');
-    if (feedback.length > 5000) throw bad('Feedback must be 5,000 characters or fewer.');
-    const keyRef = db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`);
-    const keySnap = await keyRef.get();
+    const shareModelAnswers = body.shareModelAnswers === true;
+    const reason = typeof body.correctionReason === 'string' ? body.correctionReason.trim() : '';
+    if (reason.length > LIMITS_MARKING.reason) throw bad('The correction reason must be 500 characters or fewer.');
+    let releaseRequestId = '';
+    if (body.releaseRequestId !== undefined && body.releaseRequestId !== null) {
+      if (typeof body.releaseRequestId !== 'string' || !ID.test(body.releaseRequestId)) throw bad('The release request id is malformed.');
+      releaseRequestId = body.releaseRequestId;
+    }
+    let expectedVersion = null;
+    if (body.expectedVersion !== undefined && body.expectedVersion !== null) {
+      if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) throw bad('The version number is invalid.');
+      expectedVersion = body.expectedVersion;
+    }
+    const keySnap = await db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
     if (!keySnap.exists || !Array.isArray(keySnap.data().questions)) throw new HttpError(409, 'conflict', 'The teacher marking guide is unavailable for this assignment.');
     const guide = keySnap.data().questions;
-    const cleanMarks = {};
-    let score = 0;
-    for (const [rawIndex, rawMark] of Object.entries(marks)) {
-      if (!/^(0|[1-9][0-9]*)$/.test(rawIndex)) throw bad('A question number is invalid.');
-      const index = Number(rawIndex);
-      const question = guide[index];
-      if (rawMark === '' || rawMark === null || rawMark === undefined) throw bad('Enter a mark or leave that question unmarked.');
-      const mark = Number(rawMark);
-      const maximum = Number(question && question.marks);
-      if (!question || !Number.isFinite(mark) || !Number.isFinite(maximum) || mark < 0 || mark > maximum) {
-        throw bad('A mark is outside the allowed range for question ' + (index + 1) + '.');
-      }
-      cleanMarks[String(index)] = Math.round(mark * 100) / 100;
-      score += cleanMarks[String(index)];
-    }
+    const totalPossible = guide.reduce((s, q) => s + (Number(q && q.marks) || 0), 0);
+    if (!(totalPossible > 0)) throw new HttpError(409, 'no_marks', 'This assignment has no marks to award, so it cannot be marked.');
+    const cleanMarks = parseMarks(body.marksByQuestion, guide);
+    const cleanFeedback = parseQuestionFeedback(body.questionFeedback, guide);
     const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
-    if (releaseFeedback && !complete) throw new HttpError(409, 'conflict', 'Complete marking every question before releasing feedback to the student.');
-    const submissionRef = db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${assignment.id}`);
-    const indexId = crypto.createHash('sha256').update(assignment.id + ':' + req.params.studentId).digest('hex');
-    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${indexId}`);
-    await db().runTransaction(async (tx) => {
-      const submissionSnap = await tx.get(submissionRef);
+    if (releaseFeedback && !complete) throw new HttpError(409, 'incomplete', 'Mark every question before releasing feedback to the student.');
+    const markedCount = Object.keys(cleanMarks).length;
+    const score = round2(Object.values(cleanMarks).reduce((s, m) => s + m, 0));
+    const percentage = round2(score / totalPossible * 100);
+    const hash = contentHash(cleanMarks, cleanFeedback, overall, shareModelAnswers);
+
+    const submissionRef = db().doc(`schools/${u.schoolId}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
+    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`);
+    const resultPath = `schools/${u.schoolId}/students/${studentId}/homeworkResults/${assignment.id}`;
+    const serverTime = admin.firestore.FieldValue.serverTimestamp();
+
+    const outcome = await db().runTransaction(async (tx) => {
+      const subSnap = await tx.get(submissionRef);
       const indexSnap = await tx.get(indexRef);
-      if (!submissionSnap.exists || submissionSnap.data().assignmentId !== assignment.id) throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
+      const resultSnap = await tx.get(db().doc(resultPath));
+      if (!subSnap.exists || subSnap.data().assignmentId !== assignment.id) throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
+      const cur = subSnap.data();
+      const curVersion = Number(cur.markVersion) || 0;
+      const releasedVersion = Number(cur.releasedVersion) || 0;
+      const legacyReleased = !!cur.feedbackReleased && !cur.releasedSummary && !releasedVersion;
+      const changed = cur.contentHash !== hash;
+      const current = (extra) => Object.assign({
+        score: Number.isFinite(Number(cur.score)) ? Number(cur.score) : score, markVersion: curVersion, releasedVersion,
+        resultStatus: cur.resultStatus || 'in_progress', feedbackReleased: !!(cur.releasedSummary || cur.feedbackReleased),
+        hasUnreleasedChanges: (releasedVersion > 0 || legacyReleased) && cur.releasedHash !== cur.contentHash
+      }, extra);
+
+      // A retried release (lost response, double tap) is recognised before the version
+      // check, so it succeeds quietly instead of reporting a conflict with itself.
+      if (releaseFeedback && releasedVersion > 0 && ((releaseRequestId && cur.lastReleaseRequestId === releaseRequestId) || cur.releasedHash === hash)) {
+        return current({ replay: true, resultStatus: 'released', hasUnreleasedChanges: false });
+      }
+      if (curVersion > 0 && expectedVersion !== curVersion) {
+        throw new HttpError(409, 'version_conflict', 'Someone else saved marks for this student while you were working. Reload the submission and check before saving again.', { currentVersion: curVersion });
+      }
+      if (!releaseFeedback && !changed && curVersion > 0) return current({ unchanged: true });
+
+      const newVersion = changed || curVersion === 0 ? curVersion + 1 : curVersion;
+      const changes = [];
+      const prevMarks = cur.marksByQuestion || {};
+      for (const k of new Set(Object.keys(prevMarks).concat(Object.keys(cleanMarks)))) {
+        if (prevMarks[k] !== cleanMarks[k]) changes.push({ question: Number(k) + 1, from: k in prevMarks ? prevMarks[k] : null, to: k in cleanMarks ? cleanMarks[k] : null });
+      }
+      changes.sort((a, b) => a.question - b.question);
+      const details = { changes: changes.slice(0, LIMITS_MARKING.audit), feedbackChanged: JSON.stringify(cur.questionFeedback || {}) !== JSON.stringify(cleanFeedback) || (cur.feedback || '') !== overall };
+
       const patch = {
-        marksByQuestion: cleanMarks, score: Math.round(score * 100) / 100,
-        feedback, marked: true, markingStatus: complete ? 'complete' : 'in_progress',
-        markedBy: u.uid, markedAt: admin.firestore.FieldValue.serverTimestamp(),
-        feedbackReleased: releaseFeedback,
-        feedbackReleasedAt: releaseFeedback ? admin.firestore.FieldValue.serverTimestamp() : null
+        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, shareModelAnswers, feedback: overall,
+        score, percentage, totalPossible, marked: markedCount > 0, markingStatus: complete ? 'complete' : 'in_progress',
+        markVersion: newVersion, contentHash: hash, markedBy: u.uid, markedAt: serverTime
       };
+      if (legacyReleased) {
+        // Results released before versioning existed: keep what the student was shown, so later edits cannot leak.
+        patch.releasedSummary = {
+          version: 0, score: Number.isFinite(Number(cur.score)) ? Number(cur.score) : null, total: totalPossible,
+          percentage: Number.isFinite(Number(cur.score)) ? round2(Number(cur.score) / totalPossible * 100) : null,
+          feedback: cur.feedback || '', releasedAt: cur.feedbackReleasedAt || null
+        };
+      }
+      const indexPatch = { marked: markedCount > 0, score, percentage, markingStatus: patch.markingStatus, markVersion: newVersion, markedAt: serverTime };
+
+      if (!releaseFeedback) {
+        const state = releasedVersion > 0 || legacyReleased ? 'released' : complete ? 'ready_to_release' : markedCount > 0 ? 'in_progress' : 'not_marked';
+        patch.resultStatus = state; indexPatch.resultStatus = state;
+        tx.update(submissionRef, patch);
+        if (indexSnap.exists) tx.update(indexRef, indexPatch);
+        auditEntry(tx, u, 'marking_saved', { assignmentId: assignment.id, studentId, markVersion: newVersion, details });
+        return { score, markVersion: newVersion, releasedVersion, resultStatus: state, feedbackReleased: !!(cur.releasedSummary || cur.feedbackReleased), hasUnreleasedChanges: (releasedVersion > 0 || legacyReleased) };
+      }
+
+      const isCorrection = releasedVersion > 0 || legacyReleased;
+      if (isCorrection && resultSnap.exists) {
+        // Audit what changed relative to what the student was last shown, not the working copy.
+        const shown = {};
+        (resultSnap.data().questions || []).forEach((q) => { shown[String(q.index)] = q.awarded; });
+        const delta = [];
+        for (const k of new Set(Object.keys(shown).concat(Object.keys(cleanMarks)))) if (shown[k] !== cleanMarks[k]) delta.push({ question: Number(k) + 1, from: k in shown ? shown[k] : null, to: k in cleanMarks ? cleanMarks[k] : null });
+        details.changes = delta.sort((a, b) => a.question - b.question).slice(0, LIMITS_MARKING.audit);
+      }
+      if (isCorrection && reason.length < 5) throw new HttpError(400, 'reason_required', 'Explain why you are correcting a result that students have already seen.');
+      const relVersion = releasedVersion + 1;
+      const snapshot = {
+        schoolId: u.schoolId, assignmentId: assignment.id, studentId, submissionId: cur.submissionId, version: relVersion, status: 'released',
+        assignmentTitle: String(assignment.title || ''), subject: String(assignment.subject || ''), assignmentRevision: Number(cur.assignmentRevision) || 0,
+        teacherId: assignment.teacherId, teacherName: u.name || '', markedBy: u.uid, markedAt: serverTime, releasedAt: serverTime,
+        submittedAt: cur.receivedAt || null, late: !!cur.late,
+        totalAwarded: score, totalPossible, percentage, overallFeedback: overall, contentHash: hash,
+        previousVersion: releasedVersion || null, correction: isCorrection ? { reason, by: u.uid } : null,
+        questions: guide.map((g, i) => {
+          const q = (Array.isArray(assignment.questions) ? assignment.questions[i] : null) || {};
+          const item = {
+            index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000),
+            maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]),
+            feedback: cleanFeedback[String(i)] || ''
+          };
+          if (shareModelAnswers && g.expectedAnswer) item.modelAnswer = String(g.expectedAnswer).slice(0, 4000);
+          return item;
+        })
+      };
+      tx.set(db().doc(resultPath), snapshot);
+      tx.create(db().doc(`${resultPath}/versions/${relVersion}`), snapshot);
+      patch.releasedVersion = relVersion; patch.releasedHash = hash; patch.lastReleaseRequestId = releaseRequestId || null;
+      patch.feedbackReleased = true; patch.feedbackReleasedAt = serverTime; patch.resultStatus = 'released';
+      patch.releasedSummary = { version: relVersion, score, total: totalPossible, percentage, feedback: overall, releasedAt: serverTime };
       tx.update(submissionRef, patch);
-      if (indexSnap.exists) tx.update(indexRef, {
-        marked: true, score: patch.score, markingStatus: patch.markingStatus,
-        feedbackReleased: releaseFeedback, markedAt: patch.markedAt
-      });
+      if (indexSnap.exists) tx.update(indexRef, Object.assign(indexPatch, { resultStatus: 'released', feedbackReleased: true, releasedVersion: relVersion }));
+      auditEntry(tx, u, isCorrection ? 'result_corrected' : 'result_released', { assignmentId: assignment.id, studentId, markVersion: newVersion, releasedVersion: relVersion, details: Object.assign({ reason: isCorrection ? reason : null }, details) });
+      if (cur.uid) {
+        const key = `result:${assignment.id}:${studentId}:v${relVersion}`;
+        const nid = notificationId(key);
+        tx.set(notificationRef(cur.uid, nid), notificationDoc({
+          notificationId: nid, recipientUid: cur.uid, recipientRole: 'student', schoolId: u.schoolId,
+          type: isCorrection ? 'homework_result_corrected' : 'homework_marked',
+          title: isCorrection ? 'Your marked homework was corrected' : 'Your homework has been marked!',
+          message: String(assignment.title || 'Homework') + ' · Your score: ' + score + '/' + totalPossible + (isCorrection ? '. Your teacher corrected your result.' : '. Your teacher has released your marks and feedback.'),
+          assignmentId: assignment.id, submissionId: cur.submissionId, studentId, teacherId: assignment.teacherId,
+          deduplicationKey: key, link: { type: 'result', assignmentId: assignment.id }
+        }));
+      }
+      return { score, markVersion: newVersion, releasedVersion: relVersion, resultStatus: 'released', feedbackReleased: true, hasUnreleasedChanges: false };
     });
-    res.json({ saved: true, score: Math.round(score * 100) / 100, totalMarks: Number(assignment.totalMarks) || 0, markingStatus: complete ? 'complete' : 'in_progress', feedbackReleased: releaseFeedback });
+
+    res.json({
+      saved: true, score: outcome.score, totalMarks: totalPossible, percentage: totalPossible > 0 ? round2(outcome.score / totalPossible * 100) : null,
+      markingStatus: complete ? 'complete' : 'in_progress', feedbackReleased: outcome.feedbackReleased, resultStatus: outcome.resultStatus,
+      markVersion: outcome.markVersion, releasedVersion: outcome.releasedVersion, hasUnreleasedChanges: !!outcome.hasUnreleasedChanges,
+      idempotent: !!outcome.replay, unchanged: !!outcome.unchanged
+    });
   }));
 
-  // ── 1. issue upload URLs ───────────────────────────────────────────────────
+  // ── Student: released results only ─────────────────────────────────────────
+  // The student is identified by the verified token and trusted profile, never by
+  // an id in the request. Unreleased marks are not stored in this document.
+  app.get('/homework/results/:assignmentId', requireUser, rateLimit('results', 60), wrap(async (req, res) => {
+    const u = req.user; await verifyStudentRecord(u); ids(req.params.assignmentId);
+    const snap = await db().doc(studentSubcollection(u, 'homeworkResults') + '/' + req.params.assignmentId).get();
+    res.set('Cache-Control', 'no-store');
+    if (snap.exists && snap.data().studentId === u.studentId && snap.data().schoolId === u.schoolId) return res.json({ result: studentResult(snap.data()) });
+    // Results released before versioning have only a summary on the submission.
+    const sub = await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + req.params.assignmentId).get();
+    if (sub.exists && sub.data().feedbackReleased) {
+      const x = sub.data(); const r = x.releasedSummary || { score: x.score, total: null, percentage: null, feedback: x.feedback };
+      return res.json({ result: { assignmentId: req.params.assignmentId, version: 0, status: 'released', legacy: true, totalAwarded: r.score === undefined ? null : r.score, totalPossible: r.total || null, percentage: r.percentage || null, overallFeedback: r.feedback || '', submittedAt: toIso(x.receivedAt), questions: [], late: !!x.late } });
+    }
+    throw new HttpError(404, 'not_found', 'Your marked homework is not available yet.');
+  }));
+
+  // ── Notifications (teacher, school leader and student) ─────────────────────
+  const notifier = (u) => { if (!(isStudent(u) || isTeacher(u) || isLeader(u))) throw new HttpError(403, 'forbidden', 'Notifications are not available for this account.'); };
+  app.get('/homework/notifications/unread-count', requireUser, rateLimit('notifyPoll', 60), wrap(async (req, res) => {
+    notifier(req.user);
+    const agg = await db().collection(`users/${req.user.uid}/notifications`).where('isRead', '==', false).count().get();
+    res.set('Cache-Control', 'no-store');
+    res.json({ unreadCount: agg.data().count });
+  }));
+  app.get('/homework/notifications', requireUser, rateLimit('notify', 40), wrap(async (req, res) => {
+    const u = req.user; notifier(u);
+    const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 30));
+    const coll = db().collection(`users/${u.uid}/notifications`);
+    let query = coll.orderBy('createdAt', 'desc');
+    if (req.query.cursor) {
+      const cursorId = String(req.query.cursor);
+      if (!ID.test(cursorId)) throw bad('The notification page cursor is invalid.');
+      const cursor = await coll.doc(cursorId).get();
+      if (!cursor.exists) throw bad('The notification page cursor is invalid.');
+      query = query.startAfter(cursor);
+    }
+    const snap = await query.limit(limit + 1).get();
+    const docs = snap.docs.slice(0, limit);
+    const agg = await coll.where('isRead', '==', false).count().get();
+    res.set('Cache-Control', 'no-store');
+    res.json({ notifications: docs.map(notificationView), unreadCount: agg.data().count, next: snap.docs.length > limit && docs.length ? docs[docs.length - 1].id : null });
+  }));
+  app.post('/homework/notifications/read-all', requireUser, rateLimit('notifyRead', 20), wrap(async (req, res) => {
+    const u = req.user; notifier(u);
+    const snap = await db().collection(`users/${u.uid}/notifications`).where('isRead', '==', false).limit(400).get();
+    const batch = db().batch();
+    snap.docs.forEach((d) => batch.update(d.ref, { isRead: true, readAt: admin.firestore.FieldValue.serverTimestamp(), status: 'read' }));
+    await batch.commit();
+    res.json({ updated: snap.docs.length, more: snap.docs.length === 400 });
+  }));
+  app.post('/homework/notifications/:notificationId/read', requireUser, rateLimit('notifyRead', 120), wrap(async (req, res) => {
+    const u = req.user; notifier(u); ids(req.params.notificationId);
+    const ref = notificationRef(u.uid, req.params.notificationId); // the path is the caller's own: no other user's notification is reachable
+    const snap = await ref.get();
+    if (!snap.exists) throw new HttpError(404, 'not_found', 'That notification could not be found.');
+    if (!snap.data().isRead) await ref.update({ isRead: true, readAt: admin.firestore.FieldValue.serverTimestamp(), status: 'read' });
+    res.json({ ok: true });
+  }));
+
   app.post('/homework/uploads/sign', requireUser, wrap(async (req, res) => {
     const u = req.user; requirePublisher(u);
     const { assignmentId, publishId, resources } = req.body || {};
