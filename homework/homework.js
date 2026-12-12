@@ -12,7 +12,7 @@
   'use strict';
 
   const MODULE_NAME = 'TeachMateHomework';
-  const MODULE_VERSION = '1.3.0';
+  const MODULE_VERSION = '1.4.0';
   const ERROR_PREFIX = '[TeachMate Homework]';
 
   if (!global || !global.document) {
@@ -210,6 +210,219 @@
       const plural = function (n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); };
       const STATUS_LABEL = { published: 'Published', closed: 'Closed', archived: 'Archived' };
 
+      // ───────────── Illustration, notification bell and marking workspace ─────────────
+      function HeroArt() {
+        return html`<svg className="tmh-hero-art" viewBox="0 0 280 170" role="img" aria-label="Books, a pencil and a marked worksheet" focusable="false">
+          <circle cx="212" cy="46" r="30" fill="#ff7a3d"/>
+          <circle cx="212" cy="46" r="30" fill="none" stroke="#191a23" stroke-width="2"/>
+          <path d="M18 150h244" stroke="#191a23" stroke-width="3" stroke-linecap="round"/>
+          <rect x="30" y="112" width="98" height="30" rx="4" fill="#2f6bff" stroke="#191a23" stroke-width="2"/>
+          <rect x="30" y="112" width="98" height="8" fill="#b9ff66" stroke="#191a23" stroke-width="2"/>
+          <rect x="42" y="82" width="86" height="30" rx="4" fill="#ff7a3d" stroke="#191a23" stroke-width="2"/>
+          <rect x="42" y="82" width="86" height="8" fill="#fff" stroke="#191a23" stroke-width="2"/>
+          <rect x="140" y="50" width="96" height="100" rx="6" fill="#fff" stroke="#191a23" stroke-width="2.5"/>
+          <path d="M154 74h50 M154 90h66 M154 106h42 M154 122h58" stroke="#c9ccd6" stroke-width="3" stroke-linecap="round"/>
+          <path d="M214 70l8 9 16-20" fill="none" stroke="#1a9e4a" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <g transform="rotate(32 236 128)"><rect x="196" y="120" width="78" height="14" rx="3" fill="#b9ff66" stroke="#191a23" stroke-width="2"/><path d="M274 120l14 7-14 7z" fill="#f4d3a8" stroke="#191a23" stroke-width="2"/><rect x="196" y="120" width="12" height="14" fill="#ff7a3d" stroke="#191a23" stroke-width="2"/></g>
+          <path d="M60 40l4 9 9 4-9 4-4 9-4-9-9-4 9-4z" fill="#2f6bff"/>
+        </svg>`;
+      }
+
+      function NotificationBell(props) {
+        const countState = useState(0); const unread = countState[0], setUnread = countState[1];
+        const openState = useState(false); const open = openState[0], setOpen = openState[1];
+        const listState = useState({ loading: false, error: '', items: [] }); const list = listState[0], setList = listState[1];
+        useEffect(function () {
+          if (!data) return undefined;
+          let alive = true;
+          const poll = function () {
+            if (global.document.hidden) return;
+            data.getUnreadNotificationCount().then(function (r) { if (alive) setUnread(Number(r && r.unreadCount) || 0); }).catch(function () { /* the badge is a convenience; ignore */ });
+          };
+          poll();
+          const timer = global.setInterval(poll, 60000);
+          const onVisible = function () { if (!global.document.hidden) poll(); };
+          global.document.addEventListener('visibilitychange', onVisible);
+          return function () { alive = false; global.clearInterval(timer); global.document.removeEventListener('visibilitychange', onVisible); };
+        }, []);
+        function load() {
+          setList(function (l) { return Object.assign({}, l, { loading: true, error: '' }); });
+          data.listNotifications({ limit: 20 }).then(function (r) {
+            setList({ loading: false, error: '', items: r.notifications || [] });
+            setUnread(Number(r.unreadCount) || 0);
+          }).catch(function (e) { setList({ loading: false, error: e && e.message ? e.message : 'Could not load notifications.', items: [] }); });
+        }
+        function toggle() { const next = !open; setOpen(next); if (next) load(); }
+        function openItem(n) {
+          setOpen(false);
+          if (!n.isRead) {
+            setUnread(function (c) { return Math.max(0, c - 1); });
+            data.markNotificationRead(n.id).catch(function () { /* re-synced on the next poll */ });
+          }
+          if (n.assignmentId && n.studentId && props.onOpen) props.onOpen(n.assignmentId, n.studentId);
+        }
+        function readAll() {
+          data.markAllNotificationsRead().then(function () {
+            setUnread(0);
+            setList(function (l) { return Object.assign({}, l, { items: l.items.map(function (n) { return Object.assign({}, n, { isRead: true }); }) }); });
+          }).catch(function () { /* ignore */ });
+        }
+        if (!data) return null;
+        return html`<div className="tmh-bell">
+          <button type="button" className="tmh-bell-btn" aria-label=${unread ? unread + ' unread notifications' : 'Notifications'} aria-expanded=${open} onClick=${toggle}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9 M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
+            ${unread ? html`<span className="tmh-bell-badge">${unread > 99 ? '99+' : unread}</span>` : null}
+          </button>
+          ${open ? html`<div className="tmh-bell-panel" role="dialog" aria-label="Notifications">
+            <div className="tmh-bell-head"><strong>Notifications</strong>${unread ? html`<button type="button" className="tmh-link" onClick=${readAll}>Mark all read</button>` : null}</div>
+            ${list.loading ? html`<div className="tmh-loading">Loading…</div>` : null}
+            ${list.error ? html`<div className="tmh-notice tmh-notice-error">${list.error}</div>` : null}
+            ${!list.loading && !list.error && !list.items.length ? html`<p className="tmh-bell-empty">You are all caught up.</p>` : null}
+            <ul className="tmh-bell-list">${list.items.map(function (n) {
+              return html`<li key=${n.id}><button type="button" className=${'tmh-bell-item' + (n.isRead ? '' : ' is-unread')} onClick=${function () { openItem(n); }}>
+                <strong>${n.title}</strong><span>${n.message}</span><em>${dateText(n.createdAt)}</em></button></li>`;
+            })}</ul>
+          </div>` : null}
+        </div>`;
+      }
+
+      const STATUS_TEXT = { not_marked: 'Not marked', in_progress: 'In progress', ready_to_release: 'Ready to release', released: 'Released' };
+      const MARK_PATTERN = /^\d{1,4}(\.\d{1,2})?$/;
+      const optionLabel = function (options, value) {
+        const option = Array.isArray(options) ? options[Number(value)] : null;
+        return option && typeof option === 'object' ? (option.text || option.label || String(value)) : (option == null ? String(value) : String(option));
+      };
+      function readableAnswer(q, answer) {
+        if (answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && !answer.length)) return '';
+        if (!q) return typeof answer === 'string' ? answer : JSON.stringify(answer);
+        if (q.type === 'multiple_choice') return optionLabel(q.options, answer);
+        if (q.type === 'multiple_select' && Array.isArray(answer)) return answer.map(function (v) { return optionLabel(q.options, v); }).join(', ');
+        if (q.type === 'ordering' && Array.isArray(answer)) return answer.map(function (v) { return optionLabel(q.items, v); }).join(' → ');
+        if (q.type === 'matching' && Array.isArray(answer)) return answer.map(function (v, i) {
+          const left = Array.isArray(q.left) ? q.left[i] : null;
+          return (left && typeof left === 'object' ? (left.text || left.label || '') : String(left || '')) + ' → ' + optionLabel(q.right || q.options, v);
+        }).join(' · ');
+        return typeof answer === 'string' ? answer : JSON.stringify(answer);
+      }
+      const newRequestId = function () {
+        try { return 'rel_' + global.crypto.randomUUID().replace(/-/g, ''); } catch (e) { return 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
+      };
+
+      function MarkingWorkspace(props) {
+        const detail = props.detail;
+        const guide = detail.markingGuide || [];
+        const questions = detail.questions || [];
+        const initMarks = function () { const m = {}; Object.keys(detail.marksByQuestion || {}).forEach(function (k) { m[k] = String(detail.marksByQuestion[k]); }); return m; };
+        const marksState = useState(initMarks); const marks = marksState[0], setMarks = marksState[1];
+        const fbState = useState(function () { return Object.assign({}, detail.questionFeedback || {}); }); const qfb = fbState[0], setQfb = fbState[1];
+        const overallState = useState(detail.feedback || ''); const overall = overallState[0], setOverall = overallState[1];
+        const shareState = useState(!!detail.shareModelAnswers); const share = shareState[0], setShare = shareState[1];
+        const savingState = useState(''); const saving = savingState[0], setSaving = savingState[1];
+        const msgState = useState(null); const msg = msgState[0], setMsg = msgState[1];
+        const reasonState = useState({ open: false, text: '' }); const reason = reasonState[0], setReason = reasonState[1];
+        const dirtyState = useState(false); const dirty = dirtyState[0], setDirty = dirtyState[1];
+        const requestRef = React.useRef(null);
+
+        const released = detail.releasedVersion > 0;
+        const edit = function (fn) { requestRef.current = null; setDirty(true); setMsg(null); fn(); };
+        const errors = {};
+        let total = 0, filled = 0;
+        guide.forEach(function (g, i) {
+          const key = String(i), raw = (marks[key] == null ? '' : String(marks[key])).trim(), max = Number(g.marks) || 0;
+          if (raw === '') return;
+          if (!MARK_PATTERN.test(raw)) { errors[key] = 'Enter a number such as 3 or 2.5.'; return; }
+          const n = Number(raw);
+          if (n > max) { errors[key] = 'Cannot be more than ' + max + '.'; return; }
+          total += n; filled += 1;
+        });
+        const maxTotal = guide.reduce(function (s, g) { return s + (Number(g.marks) || 0); }, 0);
+        const hasErrors = Object.keys(errors).length > 0;
+        const complete = filled === guide.length && guide.length > 0;
+        const pct = maxTotal > 0 ? Math.round(total / maxTotal * 1000) / 10 : 0;
+        const status = released ? 'released' : complete ? 'ready_to_release' : filled ? 'in_progress' : 'not_marked';
+        const busy = !!saving;
+
+        function submit(release, why) {
+          if (busy || hasErrors) return;
+          const payload = { marksByQuestion: {}, questionFeedback: {}, feedback: overall, releaseFeedback: !!release, shareModelAnswers: share, expectedVersion: detail.markVersion || 0 };
+          guide.forEach(function (g, i) {
+            const k = String(i), raw = (marks[k] == null ? '' : String(marks[k])).trim();
+            if (raw !== '') payload.marksByQuestion[k] = raw;
+            if (qfb[k] && String(qfb[k]).trim()) payload.questionFeedback[k] = qfb[k];
+          });
+          if (release) {
+            if (!requestRef.current) requestRef.current = newRequestId();
+            payload.releaseRequestId = requestRef.current;
+            if (why) payload.correctionReason = why;
+          }
+          setSaving(release ? 'release' : 'save'); setMsg(null);
+          data.saveTeacherMark(detail.assignmentId, detail.studentId, payload).then(function (saved) {
+            requestRef.current = null; setDirty(false); setReason({ open: false, text: '' });
+            props.onSaved(saved, release, saved && saved.idempotent);
+          }).catch(function (e) {
+            const code = e && e.code;
+            if (code === 'version_conflict') setMsg({ kind: 'error', conflict: true, text: 'This submission was changed in another session. Reload to see the latest marks before you continue. Your typing here has not been saved.' });
+            else if (code === 'reason_required') { setReason({ open: true, text: '' }); setMsg({ kind: 'error', text: 'This result was already released. Say briefly why you are correcting it.' }); }
+            else setMsg({ kind: 'error', text: e && e.message ? e.message : 'Could not save. Check your connection and try again; nothing was released.' });
+          }).then(function () { setSaving(''); });
+        }
+        function startRelease() {
+          if (released && (dirty || detail.hasUnreleasedChanges)) { setReason({ open: true, text: reason.text }); return; }
+          submit(true, '');
+        }
+
+        return html`<div className="tmh-ws">
+          <div className="tmh-ws-bar">
+            <div className="tmh-ws-score"><strong>${total}</strong><span>/ ${maxTotal} marks · ${pct}%</span></div>
+            <span className=${'tmh-state tmh-state-' + status}>${STATUS_TEXT[status]}${released ? ' · v' + detail.releasedVersion : ''}</span>
+            ${detail.hasUnreleasedChanges || (released && dirty) ? html`<span className="tmh-state tmh-state-warn">Unreleased changes</span>` : null}
+          </div>
+          <p className="tmh-ws-note">${released ? 'The student sees the last released version. Edits stay private until you release a correction.' : 'Everything you save stays private to you until you release it.'}</p>
+          <div className="tmh-q-list">
+            ${guide.map(function (g, index) {
+              const key = String(index), q = questions[index] || null, max = Number(g.marks) || 0;
+              const shown = readableAnswer(q, detail.answers ? detail.answers[key] : undefined);
+              return html`<article className=${'tmh-q' + (errors[key] ? ' has-error' : '')} key=${key}>
+                <div className="tmh-q-head"><span className="tmh-q-no">Q${index + 1}</span><span className="tmh-q-type">${q && q.type ? String(q.type).replace(/_/g, ' ') : 'question'}</span><span className="tmh-q-max">${max} ${max === 1 ? 'mark' : 'marks'}</span></div>
+                <p className="tmh-q-prompt">${q ? (q.prompt || q.text || q.question || q.title || '') : ''}</p>
+                <div className="tmh-q-label">Student answer</div>
+                <div className=${'tmh-answer-value' + (shown ? '' : ' is-empty')}>${shown || 'No answer supplied'}</div>
+                ${g.expectedAnswer || g.rubric ? html`<details className="tmh-q-guide"><summary>Marking guide (only you can see this)</summary>
+                  ${g.expectedAnswer ? html`<p><strong>Expected answer:</strong> ${g.expectedAnswer}</p>` : null}
+                  ${g.rubric ? html`<p><strong>Rubric:</strong> ${g.rubric}</p>` : null}</details>` : null}
+                <div className="tmh-q-grade">
+                  <div><label className="tmh-mark-label" for=${'tmh-m-' + key}>Marks (0–${max})</label>
+                    <input id=${'tmh-m-' + key} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[key] ? 'true' : 'false'} value=${marks[key] == null ? '' : marks[key]}
+                      onChange=${function (e) { const v = e.target.value; edit(function () { setMarks(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="–"/>
+                    ${errors[key] ? html`<p className="tmh-field-error" role="alert">${errors[key]}</p>` : html`<p className="tmh-field-hint">Leave blank if not yet marked. Blank is not zero.</p>`}</div>
+                  <div><label className="tmh-mark-label" for=${'tmh-f-' + key}>Feedback on this question</label>
+                    <textarea id=${'tmh-f-' + key} className="tmh-mark-feedback" rows="2" maxLength="1000" value=${qfb[key] || ''}
+                      onChange=${function (e) { const v = e.target.value; edit(function () { setQfb(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="Optional"></textarea></div>
+                </div>
+              </article>`;
+            })}
+          </div>
+          <label className="tmh-mark-label" for="tmh-overall">Overall feedback</label>
+          <textarea id="tmh-overall" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${overall} onChange=${function (e) { const v = e.target.value; edit(function () { setOverall(v); }); }} placeholder="A short, encouraging summary of what went well and what to improve."></textarea>
+          <label className="tmh-check"><input type="checkbox" checked=${share} onChange=${function (e) { const v = e.target.checked; edit(function () { setShare(v); }); }}/> <span>Show the model answers to the student when released</span></label>
+          ${msg ? html`<div className=${'tmh-notice tmh-notice-' + msg.kind} role="alert">${msg.text}${msg.conflict ? html` <button type="button" className="tmh-link" onClick=${props.onReload}>Reload latest</button>` : null}</div>` : null}
+          ${reason.open ? html`<div className="tmh-reason">
+            <label className="tmh-mark-label" for="tmh-reason">Reason for correction (the student is told, and it is kept in the audit history)</label>
+            <textarea id="tmh-reason" className="tmh-mark-feedback" rows="2" maxLength="500" value=${reason.text} onChange=${function (e) { setReason({ open: true, text: e.target.value }); }} placeholder="e.g. Question 3 was marked wrongly"></textarea>
+            <div className="tmh-mark-actions"><button type="button" className="tmh-btn tmh-btn-primary" disabled=${busy || hasErrors || reason.text.trim().length < 5} onClick=${function () { submit(true, reason.text.trim()); }}>${saving === 'release' ? 'Releasing…' : 'Release correction'}</button>
+              <button type="button" className="tmh-btn tmh-btn-light" onClick=${function () { setReason({ open: false, text: '' }); }}>Cancel</button></div>
+          </div>` : null}
+          <div className="tmh-mark-actions tmh-sticky">
+            <button type="button" className="tmh-btn tmh-btn-dark" disabled=${busy || hasErrors || !dirty} onClick=${function () { submit(false, ''); }}>${saving === 'save' ? 'Saving…' : 'Save marks'}</button>
+            <button type="button" className="tmh-btn tmh-btn-primary" disabled=${busy || hasErrors || !complete || (released && !dirty && !detail.hasUnreleasedChanges)} onClick=${startRelease}>${saving === 'release' ? 'Releasing…' : released ? 'Release correction' : 'Save & release'}</button>
+          </div>
+          ${!complete ? html`<p className="tmh-field-hint">Mark every question to enable release (${filled} of ${guide.length} marked).</p>` : null}
+          ${detail.history && detail.history.length ? html`<details className="tmh-history"><summary>Release history (${detail.history.length})</summary><ul>${detail.history.map(function (v) {
+            return html`<li key=${v.version}><strong>Version ${v.version}</strong> · ${v.score}/${v.totalPossible} · ${dateText(v.releasedAt)}${v.reason ? html`<br/><em>Correction: ${v.reason}</em>` : null}</li>`;
+          })}</ul></details>` : null}
+        </div>`;
+      }
+
       function DueDialog(props) {
         const a = props.item;
         const local = new Date(new Date(a.dueAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -258,12 +471,10 @@
         const openedSubmission = openedSubmissionState[0], setOpenedSubmission = openedSubmissionState[1];
         const detailState = useState({ loading: false, error: '', value: null });
         const submissionDetail = detailState[0], setSubmissionDetail = detailState[1];
-        const markDraftState = useState({});
-        const markDrafts = markDraftState[0], setMarkDrafts = markDraftState[1];
-        const feedbackDraftState = useState('');
-        const feedbackDraft = feedbackDraftState[0], setFeedbackDraft = feedbackDraftState[1];
-        const markSavingState = useState(false);
-        const markSaving = markSavingState[0], setMarkSaving = markSavingState[1];
+        const pendingState = useState(null);
+        const pendingOpen = pendingState[0], setPendingOpen = pendingState[1];
+        const workspaceState = useState(0);
+        const workspaceKey = workspaceState[0], setWorkspaceKey = workspaceState[1];
 
         useEffect(function () {
           if (activeTab === 'authoring') return;
@@ -298,9 +509,9 @@
           setOpenedSubmission(null);
           setSubmissionDetail({ loading: false, error: '', value: null });
           data.getTeacherSubmissions(submissionAssignment, { limit: 25 }).then(function (result) {
-            if (active) setInbox({ items: result.submissions || [], loading: false, error: '', next: result.next || null, assignment: result.assignment || null });
+            if (active) setInbox({ items: result.submissions || [], loading: false, error: '', next: result.next || null, assignment: result.assignment || null, forAssignment: submissionAssignment });
           }).catch(function (error) {
-            if (active) setInbox({ items: [], loading: false, error: error && error.message ? error.message : 'Could not load student submissions.', next: null });
+            if (active) setInbox({ items: [], loading: false, error: error && error.message ? error.message : 'Could not load student submissions.', next: null, forAssignment: submissionAssignment });
           });
           return function () { active = false; };
         }, [activeTab, submissionAssignment, reloadKey, assignments.items]);
@@ -406,30 +617,39 @@
           </article>`;
         };
 
-        function saveMarking(releaseFeedback) {
-          if (!openedSubmission || !submissionDetail.value || markSaving) return;
-          setMarkSaving(true);
-          data.saveTeacherMark(openedSubmission.assignmentId, openedSubmission.studentId, {
-            marksByQuestion: markDrafts,
-            feedback: feedbackDraft,
-            releaseFeedback: !!releaseFeedback
-          }).then(function (saved) {
-            return data.getTeacherSubmission(openedSubmission.assignmentId, openedSubmission.studentId).then(function (result) {
-              setSubmissionDetail({ loading: false, error: '', value: result.submission });
-              setMarkDrafts(Object.assign({}, result.submission.marksByQuestion || {}));
-              setFeedbackDraft(result.submission.feedback || '');
-              setInbox(function (old) {
-                return Object.assign({}, old, { items: old.items.map(function (row) {
-                  return row.studentId === openedSubmission.studentId
-                    ? Object.assign({}, row, { marked: true, score: saved.score })
-                    : row;
-                }) });
-              });
-              setNotice({ kind: 'success', text: releaseFeedback ? 'Marks saved and feedback released to the student.' : 'Marks saved. Feedback has not been released.' });
-            });
+        function openRow(row) {
+          setOpenedSubmission(row);
+          setSubmissionDetail({ loading: true, error: '', value: null });
+          setNotice(null);
+          data.getTeacherSubmission(row.assignmentId, row.studentId).then(function (result) {
+            setSubmissionDetail({ loading: false, error: '', value: result.submission });
+            setWorkspaceKey(function (n) { return n + 1; });
           }).catch(function (error) {
-            setNotice({ kind: 'error', text: error && error.message ? error.message : 'Could not save the marking.' });
-          }).then(function () { setMarkSaving(false); });
+            setSubmissionDetail({ loading: false, error: error && error.message ? error.message : 'Could not open this submission.', value: null });
+          });
+        }
+        function openFromNotification(assignmentId, studentId) {
+          setActiveTab('submissions');
+          setSubmissionAssignment(assignmentId);
+          setPendingOpen({ assignmentId: assignmentId, studentId: studentId });
+        }
+        useEffect(function () {
+          if (!pendingOpen || inbox.loading || inbox.forAssignment !== pendingOpen.assignmentId) return;
+          const row = inbox.items.find(function (r) { return r.studentId === pendingOpen.studentId; });
+          setPendingOpen(null);
+          if (row) openRow(row);
+          else setNotice({ kind: 'error', text: 'That submission is not in the first page of this inbox. Use Refresh or scroll the list.' });
+        }, [pendingOpen, inbox]);
+        function onMarkSaved(saved, released, replay) {
+          const row = openedSubmission;
+          if (!row) return;
+          setInbox(function (old) {
+            return Object.assign({}, old, { items: old.items.map(function (r) {
+              return r.studentId === row.studentId ? Object.assign({}, r, { marked: true, score: saved.score, resultStatus: saved.resultStatus, feedbackReleased: !!saved.feedbackReleased }) : r;
+            }) });
+          });
+          setNotice({ kind: 'success', text: replay ? 'Already released. Nothing was sent twice.' : released ? 'Released. The student has been notified.' : 'Marks saved privately. The student cannot see them yet.' });
+          openRow(row);
         }
 
         let body;
@@ -502,76 +722,29 @@
               <div className="tmh-list">
                 ${inbox.items.map(function (row) { return html`<article className="tmh-row" key=${row.studentId}>
                   <div className="tmh-row-main">
-                    <div className="tmh-row-title"><strong>${row.studentName}</strong><span className="tmh-chip tmh-chip-published">${row.status || 'Submitted'}</span>${row.late ? html`<span className="tmh-chip tmh-chip-incomplete">Late</span>` : null}</div>
+                    <div className="tmh-row-title"><strong>${row.studentName}</strong><span className=${'tmh-state tmh-state-' + (row.resultStatus || 'not_marked')}>${STATUS_TEXT[row.resultStatus || 'not_marked']}</span>${row.late ? html`<span className="tmh-chip tmh-chip-incomplete">Late</span>` : null}</div>
                     <div className="tmh-row-meta">Student ID: ${row.officialStudentId || row.studentId} · ${row.className || selectedAssignment && selectedAssignment.className || ''}</div>
                     <div className="tmh-row-meta">Received ${dateText(row.receivedAt)}${row.marked && row.score !== null ? ' · ' + row.score + ' marks' : ''}</div>
                   </div>
-                  <div className="tmh-row-actions"><button type="button" className="tmh-btn tmh-btn-sm tmh-btn-dark" onClick=${function () {
-                    setOpenedSubmission(row);
-                    setSubmissionDetail({ loading: true, error: '', value: null });
-                    data.getTeacherSubmission(row.assignmentId, row.studentId).then(function (result) {
-                      setSubmissionDetail({ loading: false, error: '', value: result.submission });
-                      setMarkDrafts(Object.assign({}, result.submission.marksByQuestion || {}));
-                      setFeedbackDraft(result.submission.feedback || '');
-                    }).catch(function (error) {
-                      setSubmissionDetail({ loading: false, error: error && error.message ? error.message : 'Could not open this submission.', value: null });
-                    });
-                  }}>Review answers</button></div>
+                  <div className="tmh-row-actions"><button type="button" className="tmh-btn tmh-btn-sm tmh-btn-dark" onClick=${function () { openRow(row); }}>${row.feedbackReleased ? 'Review' : 'Mark'}</button></div>
                 </article>`; })}
               </div>
               ${openedSubmission ? html`<aside className="tmh-submission-detail">
                 <div className="tmh-panel-head"><div><h2>${openedSubmission.studentName}</h2><p className="tmh-row-meta">${openedSubmission.officialStudentId || openedSubmission.studentId} · ${dateText(openedSubmission.receivedAt)}</p></div><button type="button" className="tmh-link" onClick=${function () { setOpenedSubmission(null); setSubmissionDetail({ loading: false, error: '', value: null }); }}>Close</button></div>
                 ${submissionDetail.loading ? html`<div className="tmh-loading">Loading submitted answers…</div>` : null}
                 ${submissionDetail.error ? html`<div className="tmh-notice tmh-notice-error">${submissionDetail.error}</div>` : null}
-                ${submissionDetail.value ? html`<div>
-                  <div className="tmh-answer-list">
-                    ${(submissionDetail.value.markingGuide || []).map(function (guide, index) {
-                      const key = String(index);
-                      const q = selectedAssignment && selectedAssignment.questions ? selectedAssignment.questions[index] : null;
-                      const answer = submissionDetail.value.answers[key];
-                      const optionText = function (options, value) {
-                        const option = Array.isArray(options) ? options[Number(value)] : null;
-                        return option && typeof option === 'object' ? (option.text || option.label || String(value)) : (option == null ? String(value) : String(option));
-                      };
-                      let shown = typeof answer === 'string' ? answer : JSON.stringify(answer);
-                      if (q && q.type === 'multiple_choice' && answer != null) shown = optionText(q.options, answer);
-                      if (q && q.type === 'multiple_select' && Array.isArray(answer)) shown = answer.map(function (v) { return optionText(q.options, v); }).join(', ');
-                      if (q && q.type === 'ordering' && Array.isArray(answer)) shown = answer.map(function (v) { return optionText(q.items, v); }).join(' → ');
-                      if (q && q.type === 'matching' && Array.isArray(answer)) shown = answer.map(function (v, i) {
-                        const left = Array.isArray(q.left) ? q.left[i] : null;
-                        const leftText = left && typeof left === 'object' ? (left.text || left.label || '') : String(left || '');
-                        return leftText + ' → ' + optionText(q.right || q.options, v);
-                      }).join(' · ');
-                      const max = Number(guide.marks) || 0;
-                      return html`<article className="tmh-answer-card" key=${key}>
-                        <strong>Question ${index + 1} · ${max} marks</strong>
-                        ${q ? html`<p className="tmh-answer-question">${q.prompt || q.text || q.question || q.title || 'Question details are available in the assignment.'}</p>` : null}
-                        <div className="tmh-answer-value">${shown == null || shown === '' ? 'No answer supplied' : shown}</div>
-                        ${guide.expectedAnswer ? html`<p className="tmh-mark-guide"><strong>Expected answer:</strong> ${guide.expectedAnswer}</p>` : null}
-                        ${guide.rubric ? html`<p className="tmh-mark-guide"><strong>Marking guidance:</strong> ${guide.rubric}</p>` : null}
-                        <label className="tmh-mark-label">Awarded marks (0–${max})</label>
-                        <input className="tmh-mark-input" type="number" min="0" max=${max} step="0.5" value=${markDrafts[key] == null ? '' : markDrafts[key]} onChange=${function (e) { setMarkDrafts(function (old) { const next = Object.assign({}, old); if (e.target.value === '') delete next[key]; else next[key] = e.target.value; return next; }); }} />
-                      </article>`;
-                    })}
-                  </div>
-                  <label className="tmh-mark-label" for="tmh-mark-feedback">Feedback for the student</label>
-                  <textarea id="tmh-mark-feedback" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${feedbackDraft} onChange=${function (e) { setFeedbackDraft(e.target.value); }} placeholder="Write helpful feedback…"></textarea>
-                  <div className="tmh-mark-actions">
-                    <button type="button" className="tmh-btn tmh-btn-dark" disabled=${markSaving} onClick=${function () { saveMarking(false); }}>${markSaving ? 'Saving…' : 'Save marks'}</button>
-                    <button type="button" className="tmh-btn tmh-btn-primary" disabled=${markSaving || (submissionDetail.value.markingGuide || []).some(function (q, i) { return markDrafts[String(i)] == null || markDrafts[String(i)] === ''; })} onClick=${function () { saveMarking(true); }}>Save & release feedback</button>
-                  </div>
-                  ${submissionDetail.value.feedbackReleased ? html`<p className="tmh-row-meta">Feedback has been released to this student.</p>` : html`<p className="tmh-row-meta">Saved marks remain private until you release feedback.</p>`}
-                </div>` : null}
+                ${submissionDetail.value ? html`<${MarkingWorkspace} key=${workspaceKey} detail=${submissionDetail.value} onSaved=${onMarkSaved} onReload=${function () { openRow(openedSubmission); }}/>` : null}
               </aside>` : null}
             </div>` : null}
           </section>`;
         }
 
         return html`<div className=${'tmh-page' + (activeTab === 'authoring' ? ' is-authoring' : '')}>
-          ${activeTab !== 'authoring' ? html`<header className="tmh-head">
-            <div><h1 className="tmh-title">Homework</h1><p className="tmh-sub">${config.services.schoolName || 'Create assignments, publish them and keep track of the work.'}</p></div>
-            <button type="button" className="tmh-btn tmh-btn-primary" onClick=${function () { openAuthoring(null); }}><${Icon} name="plus" size=${16}/> Create assignment</button>
-          </header>
+          ${activeTab !== 'authoring' ? html`<div className="tmh-head">
+            <div className="tmh-head-copy"><p className="tmh-eyebrow">Homework studio</p><h1 className="tmh-title">Set, mark and return homework</h1><p className="tmh-sub">${config.services.schoolName || 'Create assignments, review what students hand in and release feedback when you are ready.'}</p>
+              <div className="tmh-head-actions"><button type="button" className="tmh-btn tmh-btn-primary" onClick=${function () { openAuthoring(null); }}><${Icon} name="plus" size=${16}/> Create assignment</button><${NotificationBell} onOpen=${openFromNotification}/></div></div>
+            <${HeroArt}/>
+          </div>
           <nav className="tmh-tabs" aria-label="Homework sections">
             ${tabs.map(function (tab) {
               return html`<button key=${tab.id} type="button" className=${'tmh-tab' + (activeTab === tab.id ? ' is-active' : '')} aria-current=${activeTab === tab.id ? 'page' : undefined} onClick=${function () { selectTab(tab.id); }}>${tab.label}</button>`;
