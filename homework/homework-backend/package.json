@@ -1,0 +1,20 @@
+{
+  "name": "teachmate-homework-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Authenticated Homework resource-signing and Cloudflare R2 service for TeachMate",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.900.0",
+    "@aws-sdk/s3-request-presigner": "^3.900.0",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "firebase-admin": "^13.5.0"
+  }
+}
