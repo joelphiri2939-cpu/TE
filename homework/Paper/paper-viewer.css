@@ -1,0 +1,19 @@
+/* TeachMate Past Paper viewer: shared by TeachMate and TeachMate Office. */
+body.tmp-open { overflow: hidden; }
+.tmp-back { position: fixed; inset: 0; z-index: 100001; display: flex; flex-direction: column; background: #20232e; color: #fff; font: 15px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.tmp-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px calc(8px); background: #191a23; border-bottom: 1px solid #353a4b; flex: 0 0 auto; }
+.tmp-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.tmp-page, .tmp-zoom { font-size: 13px; opacity: .85; white-space: nowrap; }
+.tmp-tools { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.tmp-tools button { width: 40px; height: 40px; border: 1px solid #4a5068; border-radius: 12px; background: #262a39; color: #fff; font-size: 20px; line-height: 1; cursor: pointer; }
+.tmp-tools .tmp-close { background: #b9ff66; color: #191a23; border-color: #b9ff66; font-weight: 800; }
+.tmp-scroll { flex: 1 1 auto; overflow: auto; -webkit-overflow-scrolling: touch; padding: 8px; outline: none; }
+.tmp-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: min-content; }
+.tmp-pagebox { background: #fff; box-shadow: 0 2px 10px rgba(0, 0, 0, .4); flex: 0 0 auto; }
+.tmp-canvas { display: block; }
+.tmp-img { display: block; width: 100%; max-width: none; height: auto; background: #fff; }
+.tmp-status { padding: 24px; text-align: center; opacity: .9; }
+.tmp-download { display: inline-block; margin: 8px auto; padding: 10px 16px; border-radius: 12px; background: #b9ff66; color: #191a23; font-weight: 800; text-decoration: none; }
+.tmp-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom)); background: #191a23; border-top: 1px solid #353a4b; flex: 0 0 auto; max-height: 28vh; overflow: auto; }
+.tmp-foot-label { font-size: 12px; font-weight: 800; letter-spacing: .05em; text-transform: uppercase; opacity: .75; }
+.tmp-chip { padding: 3px 10px; border-radius: 999px; background: #b9ff66; color: #191a23; font-weight: 800; font-size: 13px; }
