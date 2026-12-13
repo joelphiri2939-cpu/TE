@@ -1,0 +1,42 @@
+/* TeachMate Mathematics layer: styles shared by TeachMate (teacher) and TeachMate Office (student). */
+.tmm { white-space: pre-wrap; overflow-wrap: anywhere; }
+.tmm .tmm-inline { display: inline-block; max-width: 100%; vertical-align: baseline; overflow-x: auto; overflow-y: hidden; white-space: nowrap; }
+.tmm .tmm-display { display: block; max-width: 100%; margin: .5em 0; padding: .25em 0; overflow-x: auto; overflow-y: hidden; text-align: center; white-space: normal; }
+.tmm .tmm-pending { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; color: inherit; opacity: .8; white-space: pre-wrap; }
+.tmm .tmm-fail { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; background: rgba(220, 60, 60, .1); border-radius: 4px; padding: 0 .25em; }
+.tmm .katex { font-size: 1.12em; }
+.tmm .katex-display { margin: 0; }
+
+.tmm-bar-host { display: block; margin-top: 8px; }
+.tmm-bar { display: flex; flex-wrap: wrap; gap: 8px; }
+.tmm-chip { display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.tmm-chip-main { background: #191a23; color: #fff; border-color: #191a23; }
+.tmm-live { margin-top: 10px; padding: 10px 12px; border: 1px dashed rgba(100, 110, 140, .6); border-radius: 12px; background: rgba(120, 140, 200, .08); }
+.tmm-live-label { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .7; margin-bottom: 4px; }
+.tmm-live-body { color: inherit; }
+
+.tmm-back { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 20, 35, .55); }
+.tmm-dialog { box-sizing: border-box; width: min(100%, 720px); max-height: 94vh; overflow: auto; background: #fff; color: #191a23; border-radius: 22px 22px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); font: 16px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+@media (min-width: 720px) { .tmm-back { align-items: center; } .tmm-dialog { border-radius: 22px; } }
+.tmm-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.tmm-title { font-size: 18px; }
+.tmm-close { width: 40px; height: 40px; border: 0; border-radius: 12px; background: #f1f2f6; font-size: 24px; line-height: 1; cursor: pointer; }
+.tmm-preview-box { min-height: 74px; display: grid; place-items: center; padding: 12px; border-radius: 14px; background: #f6f8ff; border: 1px solid #d7def3; overflow-x: auto; font-size: 1.25em; }
+.tmm-preview-box.is-empty { color: #7a8099; font-size: 14px; }
+.tmm-preview-box.is-error { color: #a32; font-size: 13px; background: #fff3f0; border-color: #f0c2b8; }
+.tmm-tabs { display: flex; gap: 6px; margin: 12px 0 8px; overflow-x: auto; padding-bottom: 4px; }
+.tmm-tab { flex: 0 0 auto; min-height: 38px; padding: 4px 14px; border-radius: 999px; border: 1px solid #c9cfe3; background: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.tmm-tab.is-on { background: #191a23; color: #fff; border-color: #191a23; }
+.tmm-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 6px; max-height: 190px; overflow-y: auto; padding: 2px; }
+.tmm-key { min-height: 46px; padding: 4px 6px; border: 1px solid #d7def3; border-radius: 12px; background: #fff; color: #191a23; font: inherit; font-size: 13px; cursor: pointer; display: grid; place-items: center; overflow: hidden; }
+.tmm-key:active { background: #eaf0ff; }
+.tmm-label { display: block; margin: 12px 0 4px; font-size: 13px; font-weight: 800; }
+.tmm-source { box-sizing: border-box; width: 100%; padding: 10px 12px; border: 1px solid #c9cfe3; border-radius: 12px; font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; color: #191a23; background: #fff; resize: vertical; }
+.tmm-source:focus { outline: 2px solid #2f6bff; outline-offset: 1px; }
+.tmm-hint { min-height: 18px; margin: 6px 0 0; font-size: 13px; color: #a32; }
+.tmm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.tmm-check { display: inline-flex; align-items: center; gap: 6px; margin-right: auto; font-size: 14px; }
+.tmm-btn { min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1px solid #191a23; background: #fff; color: #191a23; font: inherit; font-weight: 700; cursor: pointer; }
+.tmm-btn-primary { background: #b9ff66; }
+.tmm-btn:disabled { opacity: .45; cursor: not-allowed; }
+@media (prefers-color-scheme: dark) { .tmm-dialog { background: #1c1f2b; color: #eef0f7; } .tmm-source, .tmm-key, .tmm-tab, .tmm-btn { background: #262a39; color: #eef0f7; border-color: #3a4054; } .tmm-preview-box { background: #20253a; border-color: #36405e; } .tmm-close { background: #2a2f42; color: inherit; } }
