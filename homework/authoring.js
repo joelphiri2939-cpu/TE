@@ -245,6 +245,13 @@
   // Migrates any older draft without discarding fields. Ownership always comes from the signed-in context.
   function normalizeDraft(source, context) {
     const s = source && source.schemaVersion ? source : {};
+    const questions = (s.questions || []).map(function (q) { return Object.assign(makeQuestion(q.type), q); });
+    if (s.paperId && !questions.some(function (q) { return q.type === 'paper_question'; })) {
+      const response = makeQuestion('paper_question');
+      response.prompt = 'Write your answers to the questions specified in the assignment instructions.';
+      response.paperAuto = true;
+      questions.push(response);
+    }
     return Object.assign({}, s, {
       id: s.id || makeId(),
       schoolId: context.schoolId,
@@ -257,7 +264,7 @@
       allowLate: !!s.allowLate, lateNote: s.lateNote || '',
       attachments: (s.attachments || []).map(function (a) { return { id: a.id, name: a.name, type: a.type, size: a.size }; }),
       paperId: s.paperId || '', paperTitle: s.paperTitle || '',
-      questions: (s.questions || []).map(function (q) { return Object.assign(makeQuestion(q.type), q); }),
+      questions: questions,
       createdAt: s.createdAt || new Date().toISOString(),
       updatedAt: s.updatedAt || new Date().toISOString(),
       revision: s.revision || 0,
@@ -372,12 +379,10 @@
     if (!(minutes >= 1 && minutes <= 1440)) add('estimatedMinutes', 'details', 'Estimated time must be between 1 and 1,440 minutes.');
     const questions = draft.questions || [];
     if (!questions.length) add('questions', 'questions', 'Add at least one question.');
-    if (questions.some(function (q) { return q.type === 'paper_question'; })) {
-      const paper = (draft.attachments || []).find(function (a) { return a.id === draft.paperId; });
-      if (!paper) add('attachments', 'materials', 'Past paper questions need the paper. In Materials, upload it and tick "This is the past paper".');
+    if (draft.paperId) {
+      const paper = (draft.attachments || []).find(function (attachment) { return attachment.id === draft.paperId; });
+      if (!paper) add('attachments', 'materials', 'The selected past paper is missing. Upload it again or choose another file.');
       else if (!/^(application\/pdf|image\/)/i.test(paper.type || '')) add('attachments', 'materials', 'The past paper must be a PDF or a picture so students can read it in the app.');
-      const refs = questions.filter(function (q) { return q.type === 'paper_question'; }).map(function (q) { return String(q.paperRef || '').trim().toLowerCase(); });
-      if (refs.some(function (r) { return !r; })) add('questions', 'questions', 'Each past paper question needs its question number, for example 1(a).');
     }
     questions.forEach(function (q, i) {
       questionErrors(Object.assign(makeQuestion(q.type), q), blobs).forEach(function (message) {
@@ -701,8 +706,8 @@
         h('select', { value: q.expectedAnswer, onChange: function (e) { patch({ expectedAnswer: e.target.value }); } },
           h('option', { value: '' }, 'Choose'), h('option', { value: 'true' }, 'True'), h('option', { value: 'false' }, 'False')));
       if (q.type === 'paper_question') body = h('div', { className: 'tma-stack' },
-        h(Field, { label: 'Question number in the paper', required: true, hint: 'For example 1(a) or 3(b)(ii). Students see this next to the paper.' }, input(q.paperRef, function (v) { patch({ paperRef: v }); }, { maxLength: 40, placeholder: '1(a)' })),
-        h(Field, { label: 'Expected answer (teacher only)', hint: 'Equations are welcome: use the Equation button.' }, area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); })));
+        h('p', { className: 'tma-hint' }, 'Learners answer the questions you identify in the assignment instructions. They can type their work or attach photos of handwritten answers.'),
+        h(Field, { label: 'Expected answer or marking guidance (teacher only)', hint: 'Optional. You can also mark the submitted work manually.' }, area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); })));
       if (q.type === 'short_answer' || q.type === 'fill_blank' || q.type === 'long_answer') {
         body = h(Field, { label: 'Expected answer (teacher only)', required: q.type === 'fill_blank', hint: q.type === 'fill_blank' ? 'Type ____ in the question where the blank goes.' : '' },
           area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); }));
@@ -1040,18 +1045,6 @@
         setPicker(false);
         go('questions', q.id);
       }
-      function addPaperQuestions(raw) {
-        const have = new Set(draft.questions.filter(function (q) { return q.type === 'paper_question'; }).map(function (q) { return String(q.paperRef || '').trim().toLowerCase(); }));
-        const refs = String(raw || '').split(/[,;\n]+/).map(function (r) { return r.trim().replace(/\s+/g, ''); }).filter(Boolean);
-        const fresh = []; const seen = new Set();
-        refs.forEach(function (r) { const k = r.toLowerCase(); if (r.length <= 40 && !have.has(k) && !seen.has(k)) { seen.add(k); fresh.push(r); } });
-        if (!fresh.length) { notify('Type the question numbers, for example 1(a), 1(b), 3(a). Ones already added are skipped.'); return false; }
-        if (draft.questions.length + fresh.length > 60) { notify('An assignment can have up to 60 questions.'); return false; }
-        const made = fresh.map(function (r) { const q = makeQuestion('paper_question'); q.paperRef = r; q.prompt = 'Question ' + r; return q; });
-        change(function (d) { return Object.assign({}, d, { questions: d.questions.concat(made) }); });
-        go('questions', made[0].id);
-        return true;
-      }
       function moveQuestion(id, direction) {
         change(function (d) {
           const list = d.questions.slice();
@@ -1224,12 +1217,10 @@
       } else if (section === 'questions') {
         content = h('div', null,
           h(Heading, { title: 'Questions', note: draft.questions.length + ' question' + (draft.questions.length === 1 ? '' : 's') + ' · ' + validation.totalMarks + ' marks' }),
-          h('div', { className: 'tma-card tma-stack tma-paperadd' },
-            h('strong', null, 'Past paper? Add the questions students must answer'),
-            h('p', { className: 'tma-hint' }, 'Upload the paper under Materials and tick "This is the past paper". Then type the question numbers here, separated by commas. Students see the original paper and answer these questions.'),
-            h('div', { className: 'tma-row' },
-              h('input', { value: quick, 'aria-label': 'Past paper question numbers', placeholder: '1(a), 1(b), 3(a), 5(b)', maxLength: 400, onChange: function (e) { setQuick(e.target.value); } }),
-              button('Add questions', function () { if (addPaperQuestions(quick)) setQuick(''); }, 'dark'))),
+          draft.paperId ? h('div', { className: 'tma-card tma-stack tma-paperadd' },
+            h('strong', null, 'Past paper instructions'),
+            h('p', { className: 'tma-hint' }, 'The original paper will be shown to learners. Write exactly what they must answer in the normal Instructions for learners field. A written-answer box is added automatically; no separate question-number list is needed.')
+          ) : null,
           question ? h('div', null,
             h(QuestionEditor, {
               key: question.id, question: question, index: index, count: draft.questions.length, blobs: blobs.current,
@@ -1268,7 +1259,16 @@
               h('strong', null, 'Past paper'),
               h('p', { className: 'tma-hint' }, 'Pick the file that is the examination paper. It is shown to students exactly as uploaded (nothing is converted to text).'),
               draft.attachments.filter(function (a) { return /^(application\/pdf|image\/)/i.test(a.type || ''); }).map(function (a) {
-                return h('label', { className: 'tma-check', key: a.id }, h('input', { type: 'radio', name: 'tma-paper', checked: draft.paperId === a.id, onChange: function () { set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\.[^.]+$/, '') }); } }), ' This is the past paper: ' + a.name);
+                return h('label', { className: 'tma-check', key: a.id }, h('input', { type: 'radio', name: 'tma-paper', checked: draft.paperId === a.id, onChange: function () {
+                  const questions = draft.questions.slice();
+                  if (!questions.some(function (q) { return q.type === 'paper_question'; })) {
+                    const response = makeQuestion('paper_question');
+                    response.prompt = 'Write your answers to the questions specified in the assignment instructions.';
+                    response.paperAuto = true;
+                    questions.push(response);
+                  }
+                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\\.[^.]+$/, ''), questions: questions });
+                } }), ' This is the past paper: ' + a.name);
               }),
               draft.paperId ? h(Field, { label: 'Paper title shown to students' }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })) : null,
               draft.paperId ? button('Stop using a past paper', function () { set({ paperId: '', paperTitle: '' }); }, 'ghost') : null) : null
