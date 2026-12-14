@@ -1,58 +1,27 @@
 /*!
  * TeachMate Mathematics layer         homework/math/tm-math.js        Version 1.0.0
  *
- * ONE shared implementation for TeachMate (teacher) and TeachMate Office (student):
- *   - parse(text)        text -> blocks [{type:'text'|'math', ...}] (mixed text and mathematics)
- *   - renderInto(el, t)  safe rendering: ordinary text is ALWAYS a text node, only KaTeX output is HTML
- *   - enhance(textarea)  adds an "Equation" button, a "Tidy" button and a live preview to any textarea
- *   - openEditor(opts)   visual equation editor (toolbar of structures + LaTeX source + live preview)
+ * Shared, subject-independent notation for TeachMate TE and TeachMate Office.
+ * Learners and teachers explicitly open the same notation composer. Notation is
+ * stored in a readable ⟦...⟧ block and compiled internally for KaTeX rendering.
+ * Ordinary prose is never guessed to be mathematics. Existing explicit
+ * $...$, $$...$$, \(...\), and \[...\] content remains readable.
  *
- * Storage format: the answer / question stays an ordinary string. Mathematics is kept as LaTeX
- * SOURCE between $...$ (inline) or $$...$$ (own line). Nothing rendered is ever stored, so the backend,
- * drafts and sync keep working unchanged and the original source is never lost.
- * Working that was typed or pasted WITHOUT delimiters (for example "\frac{d}{dx}[(x^2+3)^2] = ...")
- * is recognised automatically at display time, so old and new content render identically in both apps.
+ * The original question/answer strings remain backward compatible. Rendered
+ * HTML is never stored. Plain text is always inserted as text nodes; only
+ * KaTeX's output is inserted as HTML, with trust=false.
  *
- * Offline: KaTeX (vendor/katex.min.js, vendor/katex.min.css, vendor/fonts/*.woff2) is loaded from the
- * same folder as this file, never from a CDN. No network call is needed to render or edit equations.
- * Security: mathematics is rendered with KaTeX trust=false (no links, no HTML, no scripts) and plain text
- * is only ever inserted with createTextNode.
+ * Offline: KaTeX and its fonts load from the local Vendor directory, never a CDN.
  */
 (function (global) {
   'use strict';
   if (global.TMMath && global.TMMath.version) return;
 
   var VERSION = '1.0.0';
-  var LIMITS = { source: 3000, segments: 250, text: 60000 };
+  var LIMITS = { source: 3000, text: 60000 };
 
   /* ───────────────────────── 1. parsing ───────────────────────── */
 
-  // LaTeX commands we are willing to treat as mathematics when they appear in plain text.
-  // Anything else starting with a backslash (a Windows path, say) is left alone.
-  var COMMANDS = ('frac dfrac tfrac cfrac sqrt sum prod int iint iiint oint lim limsup liminf sup inf max min ' +
-    'sin cos tan cot sec csc arcsin arccos arctan sinh cosh tanh coth log ln lg exp det gcd deg dim ker arg ' +
-    'cdot times div pm mp leq geq le ge neq ne approx equiv sim simeq cong propto infty partial nabla ' +
-    'alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega ' +
-    'Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega ' +
-    'left right big Big bigg Bigg text textbf textit mathrm mathbf mathit mathbb mathcal mathfrak operatorname ' +
-    'vec hat bar overline underline overrightarrow overleftarrow widehat tilde dot ddot ' +
-    'binom choose begin end quad qquad ldots cdots vdots ddots dots to rightarrow leftarrow leftrightarrow Rightarrow Leftarrow Leftrightarrow mapsto implies iff ' +
-    'therefore because angle circ degree perp parallel triangle square in notin ni subset subseteq supset supseteq cup cap emptyset varnothing setminus ' +
-    'forall exists neg land lor wedge vee oplus otimes ' +
-    'lfloor rfloor lceil rceil langle rangle lvert rvert lVert rVert mid vert Vert colon prime backslash ' +
-    'bmod pmod mod hline cases matrix pmatrix bmatrix vmatrix Vmatrix smallmatrix array aligned align gathered ' +
-    'displaystyle textstyle scriptstyle limits nolimits stackrel overset underset substack xrightarrow xleftarrow ' +
-    'not neq nless ngtr ll gg prec succ asymp doteq ' +
-    'mathrel mathbin mathop mathord boldsymbol bm ' +
-    'hspace hphantom phantom cancel bcancel xcancel sout').split(/\s+/);
-  var COMMAND_SET = {}; COMMANDS.forEach(function (c) { if (c) COMMAND_SET[c] = true; });
-
-  var STOP_WORDS = { a: 1, an: 1, and: 1, as: 1, at: 1, be: 1, by: 1, do: 1, if: 1, in: 1, is: 1, it: 1, of: 1, on: 1, or: 1, so: 1, to: 1, we: 1, the: 1, for: 1, are: 1, not: 1, then: 1, that: 1, this: 1, with: 1, find: 1, use: 1, using: 1, where: 1, when: 1, from: 1, into: 1, which: 1, can: 1, has: 1, have: 1, show: 1, hence: 1, thus: 1, since: 1, but: 1, you: 1, your: 1 };
-
-  /**
-   * Splits `text` into text and math blocks.
-   * Explicit delimiters first ($$..$$, \[..\], $..$, \(..\)); and undelimited plain text is never scanned for equations. `\$` is a literal dollar sign.
-   */
   function parse(text) {
     text = text == null ? '' : String(text);
     if (text.length > LIMITS.text) return [{ type: 'text', value: text, start: 0, end: text.length }];
@@ -104,101 +73,11 @@
     return out;
   }
 
-  // ── automatic detection of undelimited mathematics ──
-  var BULLET = /^(\s*(?:[·•▪◦\-–*]|\d{1,2}[.)]|\([a-z0-9]{1,3}\))\s+)/;
-
-  function tokenizeLine(line) {
-    // split on whitespace, but never inside {...} (LaTeX arguments)
-    var tokens = [], cur = '', depth = 0, startAt = 0;
-    for (var i = 0; i < line.length; i++) {
-      var ch = line.charAt(i);
-      if (ch === '\\' && i + 1 < line.length) { if (!cur) startAt = i; cur += ch + line.charAt(i + 1); i++; continue; }
-      if (ch === '{') depth++;
-      else if (ch === '}' && depth > 0) depth--;
-      if (/\s/.test(ch) && depth === 0) {
-        if (cur) { tokens.push({ text: cur, start: startAt, end: i }); cur = ''; }
-      } else { if (!cur) startAt = i; cur += ch; }
-    }
-    if (cur) tokens.push({ text: cur, start: startAt, end: line.length });
-    return tokens;
-  }
-
-  function classify(token) {
-    // 'strong' = certainly mathematics, 'weak' = may belong to a maths run, 'prose' = ordinary words
-    var t = token;
-    var hasCommand = false, unknownCommand = false;
-    t.replace(/\\([A-Za-z]+)/g, function (m, name) { if (COMMAND_SET[name]) hasCommand = true; else unknownCommand = true; return m; });
-    if (unknownCommand && !hasCommand) return 'prose';
-    if (hasCommand) return 'strong';
-    if (/\^/.test(t) && /[A-Za-z0-9)\]}]\^\s*[A-Za-z0-9({\\-]/.test(t)) return 'strong';
-    if (/[A-Za-z0-9)]_\{|[A-Za-z]_[0-9A-Za-z]/.test(t) && !/[A-Za-z]{3,}_[A-Za-z]{2,}/.test(t)) return 'strong';
-    // plain word of three or more letters (not a LaTeX command) is prose; so is a known stop word
-    var stripped = t.replace(/\\[A-Za-z]+/g, '');
-    var runs = stripped.match(/[A-Za-z]{3,}/g);
-    if (runs) return 'prose';
-    var words = stripped.match(/[A-Za-z]{2}/g);
-    if (words && /^[A-Za-z]{2}[.,;:!?]?$/.test(stripped) && STOP_WORDS[stripped.replace(/[^A-Za-z]/g, '').toLowerCase()]) return 'prose';
-    return 'weak';
-  }
-
-  function detect(value) {
-    if (!/\\[A-Za-z]|\^|_/.test(value)) return [{ type: 'text', value: value, start: 0, end: value.length }];
-    var pieces = [];
-    var pos = 0, lineStart = 0, count = 0;
-    var lines = value.split('\n');
-    lines.forEach(function (line, idx) {
-      var base = lineStart;
-      lineStart += line.length + 1;
-      var res = detectLine(line, base);
-      res.forEach(function (p) { if (p.type === 'math') count++; pieces.push(p); });
-      if (idx < lines.length - 1) pieces.push({ type: 'text', value: '\n', start: base + line.length, end: base + line.length + 1 });
-    });
-    if (count > LIMITS.segments) return [{ type: 'text', value: value, start: 0, end: value.length }];
-    return pieces.length ? mergeText(pieces) : [{ type: 'text', value: value, start: 0, end: value.length }];
-  }
-
-  function detectLine(line, base) {
-    function textPiece(a, b) { return { type: 'text', value: line.slice(a, b), start: base + a, end: base + b }; }
-    if (!/\\[A-Za-z]|\^|_/.test(line)) return [textPiece(0, line.length)];
-    var prefix = (line.match(BULLET) || [''])[0];
-    var tokens = tokenizeLine(line.slice(prefix.length));
-    tokens.forEach(function (t) { t.start += prefix.length; t.end += prefix.length; t.kind = classify(t.text); });
-    // a prose label ending in a colon is never part of the equation
-    var out = [], idx = 0, cursor = 0;
-    if (!tokens.length) return [textPiece(0, line.length)];
-    while (idx < tokens.length) {
-      if (tokens[idx].kind !== 'strong') { idx++; continue; }
-      var a = idx, b = idx;
-      while (a > 0 && tokens[a - 1].kind === 'weak') a--;
-      while (b + 1 < tokens.length && tokens[b + 1].kind !== 'prose') b++;
-      // trim weak edge tokens that are only punctuation or a lone connector
-      while (a < idx && /^[(\[,;:.]*$/.test(tokens[a].text)) a++;
-      var from = tokens[a].start, to = tokens[b].end;
-      var tail = line.slice(from, to), trailing = '';
-      var mt = tail.match(/[.,;:!?]+$/);
-      if (mt && tail.charAt(tail.length - mt[0].length - 1) !== '\\') { trailing = mt[0]; tail = tail.slice(0, tail.length - trailing.length); }
-      if (!tail.trim()) { idx = b + 1; continue; }
-      if (from > cursor) out.push(textPiece(cursor, from));
-      var wholeLine = a === 0 && b === tokens.length - 1;
-      var display = wholeLine && (/\\(frac|dfrac|sum|int|lim|left|begin|prod|binom)\b/.test(tail) || tail.length > 46);
-      if (tail.length > LIMITS.source) { idx = b + 1; continue; }
-      out.push({ type: 'math', source: tail.trim(), display: !!display, start: base + from, end: base + from + tail.length });
-      cursor = from + tail.length;
-      idx = b + 1;
-    }
-    if (cursor < line.length) out.push(textPiece(cursor, line.length));
-    if (!out.length) return [textPiece(0, line.length)];
-    return out;
-  }
-
-  /*
-   * Compact, deterministic notation grammar. It accepts nested grouping,
-   * bracketed fractions, powers/subscripts, common operators, Greek symbols,
-   * chemical element tokens and SI unit symbols. It never examines prose.
-   */
   function notationToTex(source) {
     source = String(source == null ? '' : source).trim();
     if (!source || source.length > LIMITS.source) throw new Error('Enter notation of up to 3,000 characters.');
+    if ((source.match(/[([{]/g) || []).length > 80) throw new Error('This expression has too many nested brackets.');
+    if (/^[*/=<>]|[=<>*/]$/.test(source) || /[+-]$/.test(source) && !/^[A-Z][a-z]?\d*[+-]$/.test(source)) throw new Error('This expression ends with an incomplete operator.');
     var bs = String.fromCharCode(92);
     var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',theta:'theta',lambda:'lambda',mu:'mu',pi:'pi',rho:'rho',sigma:'sigma',phi:'phi',omega:'omega',Delta:'Delta',Sigma:'Sigma',Omega:'Omega'};
     var unitList = 'm s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV';
@@ -220,12 +99,13 @@
         if(/\s/.test(ch)){out+='\\,';i++;prior=false;previousChemical=false;continue;}
         if(ch==='('||ch==='['||ch==='{'){
           var end=closeAt(s,i),inner=s.slice(i+1,end),slash=slashAt(inner);
+          if(!inner.trim())throw new Error('Empty brackets are not a complete expression.');
           if(prior&&!previousChemical)out+=bs+'cdot ';
           if(slash>=0&&!additive(inner)){var num=inner.slice(0,slash).trim(),den=inner.slice(slash+1).trim();if(!num||!den)throw new Error('A fraction needs a numerator and denominator.');out+=bs+'frac{'+render(num)+'}{'+render(den)+'}';}
           else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\}';out+=left+render(inner)+right;}
           i=end+1;var trailing=s.slice(i).match(/^\d+/);if(trailing){out+='_{'+trailing[0]+'}';i+=trailing[0].length;}prior=true;continue;
         }
-        if(ch==='^'||ch==='_'){var a=atom(s,i+1);out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
+        if(ch==='^'||ch==='_'){var a=atom(s,i+1);if(ch==='^'&&/^[0-9]+$/.test(a.tex)&&s.charAt(a.end)==='-'&&a.end===s.length-1){a.tex+='-';a.end++;}out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
         if(s.slice(i,i+3)==='<->'){out+=bs+'leftrightarrow ';i+=3;prior=false;continue;}
         if(s.slice(i,i+2)==='->'){out+=bs+'rightarrow ';i+=2;prior=false;continue;}
         if(s.slice(i,i+2)==='<='){out+=bs+'leq ';i+=2;prior=false;continue;}
@@ -254,6 +134,7 @@
           out+=greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word;
           i+=word.length;prior=true;previousChemical=!!f;continue;
         }
+        if(previousChemical&&(ch==='+'||ch==='-')&&(i===s.length-1||/[)\]},;]/.test(s.charAt(i+1)))){out+='^{'+ch+'}';i++;prior=true;continue;}
         var ops={'+':' + ','-':' - ','*':bs+'times ','×':bs+'times ','·':bs+'cdot ','/':' / ','÷':bs+'div ','=':' = ','<':' < ','>':' > ','≤':bs+'leq ','≥':bs+'geq ','≠':bs+'ne ','≈':bs+'approx ','±':bs+'pm ','∞':bs+'infty ','∑':bs+'sum ','∫':bs+'int ','∂':bs+'partial ','∇':bs+'nabla ','→':bs+'rightarrow ','←':bs+'leftarrow ','↔':bs+'leftrightarrow ','⇌':bs+'rightleftharpoons ','°':'^{'+bs+'circ}','%':bs+'%','π':bs+'pi ','&':bs+'&','|':bs+'mid '};
         if(ops[ch]){out+=ops[ch];i++;prior=false;previousChemical=false;continue;}
         if(ch===','){out+=',';i++;prior=false;previousChemical=false;continue;}if(ch===';'){out+='\\;';i++;prior=false;previousChemical=false;continue;}if(ch==='.'){out+='.';i++;prior=false;previousChemical=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
