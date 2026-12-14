@@ -335,201 +335,72 @@
 
   /* ───────────────────────── 3. editor ───────────────────────── */
 
-  var HOLE = '□';
-  var GROUPS = [
-    { id: 'basic', label: 'Basic', items: [
-      ['\\frac{□}{□}', 'Fraction'], ['□^{□}', 'Power'], ['□_{□}', 'Subscript'], ['\\sqrt{□}', 'Square root'], ['\\sqrt[□]{□}', 'Nth root'],
-      ['\\left(□\\right)', 'Brackets'], ['\\left|□\\right|', 'Modulus'], ['\\times', 'Times'], ['\\div', 'Divide'], ['\\pm', 'Plus or minus'],
-      ['\\neq', 'Not equal'], ['\\approx', 'Approximately'], ['\\leq', 'Less or equal'], ['\\geq', 'Greater or equal'], ['\\%', 'Percent'], ['^{\\circ}', 'Degrees'], ['\\pi', 'Pi'], ['\\infty', 'Infinity'] ] },
-    { id: 'algebra', label: 'Algebra', items: [
-      ['\\begin{cases} □ \\\\ □ \\end{cases}', 'Simultaneous'], ['x=\\frac{-b\\pm\\sqrt{b^{2}-4ac}}{2a}', 'Quadratic formula'], ['\\therefore', 'Therefore'], ['\\because', 'Because'],
-      ['\\in', 'In'], ['\\notin', 'Not in'], ['\\mathbb{R}', 'Reals'], ['\\mathbb{Z}', 'Integers'], ['\\mathbb{N}', 'Naturals'], ['\\mathbb{Q}', 'Rationals'],
-      ['\\subset', 'Subset'], ['\\cup', 'Union'], ['\\cap', 'Intersection'], ['\\emptyset', 'Empty set'], ['\\left\\{□\\right\\}', 'Set'], ['\\log_{□}\\left(□\\right)', 'Log base'] ] },
-    { id: 'calculus', label: 'Calculus', items: [
-      ['\\frac{d}{dx}\\left[□\\right]', 'd/dx'], ['\\frac{dy}{dx}', 'dy/dx'], ['\\frac{d^{2}y}{dx^{2}}', 'Second derivative'], ["f'(x)", "f prime"],
-      ['\\int □\\,dx', 'Integral'], ['\\int_{□}^{□} □\\,dx', 'Definite integral'], ['\\lim_{x\\to □} □', 'Limit'], ['\\sum_{n=□}^{□} □', 'Sum'], ['\\prod_{n=□}^{□} □', 'Product'],
-      ['\\frac{\\partial □}{\\partial □}', 'Partial'], ['\\left.□\\right|_{□}^{□}', 'Evaluate between'], ['\\cdot', 'Dot'], ['\\to', 'Arrow'] ] },
-    { id: 'trig', label: 'Trig & log', items: [
-      ['\\sin\\left(□\\right)', 'sin'], ['\\cos\\left(□\\right)', 'cos'], ['\\tan\\left(□\\right)', 'tan'], ['\\sec\\left(□\\right)', 'sec'], ['\\csc\\left(□\\right)', 'csc'], ['\\cot\\left(□\\right)', 'cot'],
-      ['\\sin^{2}\\left(□\\right)', 'sin squared'], ['\\cos^{2}\\left(□\\right)', 'cos squared'], ['\\sin^{-1}\\left(□\\right)', 'sin inverse'], ['\\arctan\\left(□\\right)', 'arctan'],
-      ['\\ln\\left(□\\right)', 'ln'], ['\\log\\left(□\\right)', 'log'], ['e^{□}', 'e to the power'], ['\\theta', 'theta'] ] },
-    { id: 'greek', label: 'Greek', items: ['\\alpha', '\\beta', '\\gamma', '\\delta', '\\epsilon', '\\theta', '\\lambda', '\\mu', '\\pi', '\\rho', '\\sigma', '\\phi', '\\omega', '\\Delta', '\\Sigma', '\\Omega', '\\Theta', '\\Pi']
-        .map(function (t) { return [t, t.slice(1)]; }) },
-    { id: 'shapes', label: 'Geometry', items: [
-      ['\\angle □', 'Angle'], ['\\triangle □', 'Triangle'], ['\\perp', 'Perpendicular'], ['\\parallel', 'Parallel'], ['\\cong', 'Congruent'], ['\\sim', 'Similar'],
-      ['\\overrightarrow{□}', 'Vector arrow'], ['\\vec{□}', 'Vector'], ['\\hat{□}', 'Hat'], ['\\bar{□}', 'Bar'], ['\\overline{□}', 'Line over'], ['\\degree', 'Degree'] ] },
-    { id: 'matrix', label: 'Matrices', items: [
-      ['\\begin{pmatrix} □ & □ \\\\ □ & □ \\end{pmatrix}', '2 by 2'], ['\\begin{pmatrix} □ & □ & □ \\\\ □ & □ & □ \\\\ □ & □ & □ \\end{pmatrix}', '3 by 3'],
-      ['\\begin{vmatrix} □ & □ \\\\ □ & □ \\end{vmatrix}', 'Determinant'], ['\\begin{pmatrix} □ \\\\ □ \\end{pmatrix}', 'Column vector'] ] }
-  ];
-
   var EDITOR_CSS_ID = 'tmm-editor-css';
   function ensureStyles() {
     if (!doc || doc.getElementById(EDITOR_CSS_ID) || !baseUrl) return;
-    var l = doc.createElement('link'); l.id = EDITOR_CSS_ID; l.rel = 'stylesheet'; l.href = baseUrl + 'tm-math.css';
-    doc.head.appendChild(l);
+    var link = doc.createElement('link'); link.id = EDITOR_CSS_ID; link.rel = 'stylesheet'; link.href = baseUrl + 'tm-math.css'; doc.head.appendChild(link);
   }
-
   function el(tag, attrs, children) {
     var node = doc.createElement(tag);
-    Object.keys(attrs || {}).forEach(function (k) {
-      var v = attrs[k];
-      if (k === 'text') node.textContent = v;
-      else if (k === 'class') node.className = v;
-      else if (k.slice(0, 2) === 'on' && typeof v === 'function') node.addEventListener(k.slice(2), v);
-      else if (v !== false && v != null) node.setAttribute(k, v === true ? '' : v);
-    });
-    (children || []).forEach(function (c) { if (c) node.appendChild(typeof c === 'string' ? doc.createTextNode(c) : c); });
+    Object.keys(attrs || {}).forEach(function (key) { var value = attrs[key]; if (key === 'text') node.textContent = value; else if (key === 'class') node.className = value; else if (key.slice(0,2) === 'on' && typeof value === 'function') node.addEventListener(key.slice(2), value); else if (value !== false && value != null) node.setAttribute(key, value === true ? '' : value); });
+    (children || []).forEach(function (child) { if (child) node.appendChild(typeof child === 'string' ? doc.createTextNode(child) : child); });
     return node;
   }
-
-  function setNativeValue(textarea, value) {
-    var proto = Object.getPrototypeOf(textarea);
-    var setter = Object.getOwnPropertyDescriptor(proto, 'value');
-    if (setter && setter.set) setter.set.call(textarea, value); else textarea.value = value;
-    textarea.dispatchEvent(new global.Event('input', { bubbles: true }));
-  }
-
-  var DRAFT_KEY = 'tmmath.editor.draft';
+  var DRAFT_KEY = 'tmmath.notation.draft';
   function draftGet() { try { return global.localStorage.getItem(DRAFT_KEY) || ''; } catch (e) { return ''; } }
-  function draftSet(v) { try { if (v) global.localStorage.setItem(DRAFT_KEY, v); else global.localStorage.removeItem(DRAFT_KEY); } catch (e) { /* storage unavailable */ } }
+  function draftSet(value) { try { if (value) global.localStorage.setItem(DRAFT_KEY, value); else global.localStorage.removeItem(DRAFT_KEY); } catch (e) { /* local storage may be disabled */ } }
 
-  /**
-   * Opens the equation editor.
-   * options: { initial: string, display: boolean, title, onInsert(source, display), onClose() }
-   */
   function openEditor(options) {
-    options = options || {};
-    ensureStyles();
-    var previouslyFocused = doc.activeElement;
-    var state = { display: !!options.display };
-    var source = el('textarea', { class: 'tmm-source', rows: '3', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off',
-      'aria-label': 'Equation in LaTeX', placeholder: 'Choose a structure above, or type / paste LaTeX such as \\frac{x^2+3}{x+1}' });
+    options = options || {}; ensureStyles();
+    var previous = doc.activeElement;
+    var source = el('textarea', { class: 'tmm-source', rows: '2', spellcheck: 'false', 'aria-label': 'Notation', placeholder: 'Example: y=[1/3]+2[4/5], H_2O, or 9.8 m/s^2' });
     source.value = options.initial || draftGet();
-    var preview = el('div', { class: 'tmm-preview-box', 'aria-live': 'polite' });
-    var hint = el('p', { class: 'tmm-hint' });
-    var insertBtn = el('button', { type: 'button', class: 'tmm-btn tmm-btn-primary', text: options.initial ? 'Update equation' : 'Insert equation' });
-    var displayBox = el('input', { type: 'checkbox', id: 'tmm-display-' + Date.now() });
-    displayBox.checked = state.display;
-    var tabs = el('div', { class: 'tmm-tabs', role: 'tablist' });
-    var palette = el('div', { class: 'tmm-palette', role: 'group', 'aria-label': 'Equation structures' });
-    var activeGroup = 0;
-
+    var preview = el('div', { class: 'tmm-preview-box is-empty', 'aria-live': 'polite', text: 'Your notation preview appears here.' });
+    var hint = el('p', { class: 'tmm-hint', 'aria-live': 'polite' });
+    var insert = el('button', { type: 'button', class: 'tmm-btn tmm-btn-primary', text: options.initial ? 'Update notation' : 'Insert notation', disabled: true });
+    var timer = null, closed = false, back;
     function previewNow() {
-      var src = source.value.trim();
-      draftSet(options.initial ? '' : src);
-      var holes = (src.match(/□/g) || []).length;
-      insertBtn.disabled = !src || holes > 0;
-      hint.textContent = holes ? 'Fill in or delete the ' + holes + ' empty box' + (holes > 1 ? 'es' : '') + ' (□) first.' : '';
-      if (!src) { preview.textContent = 'Your equation appears here.'; preview.className = 'tmm-preview-box is-empty'; return; }
-      preview.className = 'tmm-preview-box';
-      loadKatex().then(function () {
-        try {
-          preview.innerHTML = global.katex.renderToString(src, Object.assign({}, RENDER_OPTIONS, { displayMode: true }));
-        } catch (e) {
-          preview.className = 'tmm-preview-box is-error';
-          preview.textContent = 'Check the brackets and commands: ' + String(e && e.message ? e.message : e).replace(/^KaTeX parse error:\s*/, '').slice(0, 140);
-          insertBtn.disabled = true;
-        }
-      }).catch(function () { preview.textContent = src; });
+      var value = source.value.trim(); draftSet(value); insert.disabled = !value;
+      if (!value) { preview.className = 'tmm-preview-box is-empty'; preview.textContent = 'Your notation preview appears here.'; hint.textContent = ''; return; }
+      try {
+        var tex = notationToTex(value);
+        if (!global.katex || !global.katex.renderToString) { preview.className = 'tmm-preview-box is-empty'; preview.textContent = value; loadKatex().then(previewNow).catch(function () { hint.textContent = 'The notation renderer could not be loaded. Check your connection and try again.'; insert.disabled = true; }); return; }
+        preview.className = 'tmm-preview-box';
+        preview.innerHTML = global.katex.renderToString(tex, Object.assign({}, RENDER_OPTIONS, { displayMode: true }));
+        hint.textContent = '';
+      } catch (error) { preview.className = 'tmm-preview-box is-error'; preview.textContent = value; hint.textContent = error.message || 'Check the notation and its brackets.'; insert.disabled = true; }
     }
-    var timer = null;
-    source.addEventListener('input', function () { global.clearTimeout(timer); timer = global.setTimeout(previewNow, 120); });
-
-    function insertAtCursor(tex) {
-      var s = source.selectionStart, e = source.selectionEnd, v = source.value;
-      var chunk = tex;
-      // wrap a current selection into the first box
-      if (s !== e && chunk.indexOf(HOLE) >= 0) chunk = chunk.replace(HOLE, v.slice(s, e));
-      source.value = v.slice(0, s) + chunk + v.slice(e);
-      var first = chunk.indexOf(HOLE);
-      source.focus();
-      if (first >= 0 && !(s !== e)) source.setSelectionRange(s + first, s + first + 1);
-      else source.setSelectionRange(s + chunk.length, s + chunk.length);
-      previewNow();
-    }
-    function nextHole() {
-      var v = source.value, from = source.selectionEnd, at = v.indexOf(HOLE, from);
-      if (at < 0) at = v.indexOf(HOLE);
-      if (at >= 0) { source.focus(); source.setSelectionRange(at, at + 1); }
-    }
-    source.addEventListener('keydown', function (e) {
-      if (e.key === 'Tab' && !e.shiftKey && source.value.indexOf(HOLE) >= 0) { e.preventDefault(); nextHole(); }
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !insertBtn.disabled) { e.preventDefault(); finish(true); }
-    });
-
-    function paintPalette() {
-      palette.textContent = '';
-      GROUPS[activeGroup].items.forEach(function (item) {
-        var tex = item[0], name = item[1];
-        var b = el('button', { type: 'button', class: 'tmm-key', title: name, 'aria-label': name, onclick: function () { insertAtCursor(tex); } });
-        b.setAttribute('data-tex', tex.replace(/□/g, '\\square'));
-        b.textContent = name;
-        palette.appendChild(b);
-      });
-      loadKatex().then(function () {
-        Array.prototype.forEach.call(palette.children, function (b) {
-          try { b.innerHTML = global.katex.renderToString(b.getAttribute('data-tex'), Object.assign({}, RENDER_OPTIONS, { displayMode: false })); } catch (e) { /* keep the text name */ }
-        });
-      }).catch(function () { /* names stay */ });
-    }
-    GROUPS.forEach(function (g, idx) {
-      tabs.appendChild(el('button', { type: 'button', role: 'tab', class: 'tmm-tab' + (idx === 0 ? ' is-on' : ''), text: g.label, onclick: function () {
-        activeGroup = idx; Array.prototype.forEach.call(tabs.children, function (t, i) { t.classList.toggle('is-on', i === idx); t.setAttribute('aria-selected', i === idx ? 'true' : 'false'); }); paintPalette();
-      } }));
-    });
-
-    var back = el('div', { class: 'tmm-back' });
-    var dialog = el('div', { class: 'tmm-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': options.title || 'Equation editor' });
-    function finish(insert) {
-      global.clearTimeout(timer);
+    source.addEventListener('input', function () { global.clearTimeout(timer); timer = global.setTimeout(previewNow, 80); });
+    function finish(accept) {
+      if (closed) return; closed = true; global.clearTimeout(timer);
       var value = source.value.trim();
-      if (insert && value && source.value.indexOf(HOLE) < 0) { draftSet(''); if (options.onInsert) options.onInsert(value, displayBox.checked); }
-      back.parentNode && back.parentNode.removeChild(back);
+      if (accept && value && !insert.disabled && typeof options.onInsert === 'function') { draftSet(''); options.onInsert(value); }
+      if (back && back.parentNode) back.parentNode.removeChild(back);
       doc.removeEventListener('keydown', onKey, true);
       if (options.onClose) options.onClose();
-      try { previouslyFocused && previouslyFocused.focus && previouslyFocused.focus(); } catch (e) { /* ignore */ }
+      try { if (previous && previous.focus) previous.focus(); } catch (e) { /* ignore */ }
     }
-    function onKey(e) {
-      if (e.key === 'Escape') { e.stopPropagation(); finish(false); return; }
-      if (e.key === 'Tab') { // keep focus inside the dialog
-        var f = dialog.querySelectorAll('button:not([disabled]), textarea, input');
-        if (!f.length) return;
-        var first = f[0], last = f[f.length - 1];
-        if (source.value.indexOf(HOLE) >= 0 && doc.activeElement === source && !e.shiftKey) return;
-        if (e.shiftKey && doc.activeElement === first) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && doc.activeElement === last) { e.preventDefault(); first.focus(); }
-      }
-    }
+    function onKey(event) { if (event.key === 'Escape') { event.stopPropagation(); finish(false); } }
     doc.addEventListener('keydown', onKey, true);
-    insertBtn.addEventListener('click', function () { finish(true); });
-    dialog.appendChild(el('div', { class: 'tmm-head' }, [
-      el('strong', { class: 'tmm-title', text: options.title || 'Equation' }),
-      el('button', { type: 'button', class: 'tmm-close', 'aria-label': 'Close', text: '×', onclick: function () { finish(false); } })]));
-    dialog.appendChild(preview);
-    dialog.appendChild(tabs);
-    dialog.appendChild(palette);
-    dialog.appendChild(el('label', { class: 'tmm-label', text: 'Equation source (LaTeX)' }));
-    dialog.appendChild(source);
-    dialog.appendChild(hint);
-    dialog.appendChild(el('div', { class: 'tmm-actions' }, [
-      el('label', { class: 'tmm-check' }, [displayBox, ' Show on its own line']),
-      el('button', { type: 'button', class: 'tmm-btn', text: 'Next □', title: 'Jump to the next empty box (Tab)', onclick: nextHole }),
-      el('button', { type: 'button', class: 'tmm-btn', text: 'Cancel', onclick: function () { finish(false); } }),
-      insertBtn]));
+    insert.addEventListener('click', function () { finish(true); });
+    back = el('div', { class: 'tmm-back' });
+    var dialog = el('div', { class: 'tmm-dialog', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Add notation' });
+    dialog.appendChild(el('div', { class: 'tmm-head' }, [el('strong', { class: 'tmm-title', text: 'Add notation' }), el('button', { type: 'button', class: 'tmm-close', 'aria-label': 'Close', text: '×', onclick: function () { finish(false); } })]));
+    dialog.appendChild(el('label', { class: 'tmm-label', text: 'Type your notation' }));
+    dialog.appendChild(source); dialog.appendChild(preview); dialog.appendChild(hint);
+    dialog.appendChild(el('div', { class: 'tmm-actions' }, [el('button', { type: 'button', class: 'tmm-btn', text: 'Cancel', onclick: function () { finish(false); } }), insert]));
     back.appendChild(dialog);
-    back.addEventListener('mousedown', function (e) { if (e.target === back) finish(false); });
-    doc.body.appendChild(back);
-    paintPalette(); previewNow();
-    global.setTimeout(function () { source.focus(); var h = source.value.indexOf(HOLE); if (h >= 0) source.setSelectionRange(h, h + 1); }, 30);
+    back.addEventListener('mousedown', function (event) { if (event.target === back) finish(false); });
+    doc.body.appendChild(back); previewNow();
+    loadKatex().then(previewNow).catch(function () { /* previewNow reports renderer failures */ });
+    global.setTimeout(function () { source.focus(); source.setSelectionRange(source.value.length, source.value.length); }, 20);
     return { close: function () { finish(false); } };
   }
-
-  /**
-   * Adds an equation button, a tidy button and a live preview to a textarea. Works with plain DOM and with
-   * React / htm textareas (pass `mount`, an empty element React does not manage, to avoid fighting its tree).
-   * Returns a function that removes everything again.
-   */
+  function setNativeValue(textarea, value) {
+    var proto = Object.getPrototypeOf(textarea), descriptor = Object.getOwnPropertyDescriptor(proto, 'value');
+    if (descriptor && descriptor.set) descriptor.set.call(textarea, value); else textarea.value = value;
+    textarea.dispatchEvent(new global.Event('input', { bubbles: true }));
+  }
   function enhance(textarea, options) {
     options = options || {};
     if (!textarea || !doc) return function () {};
@@ -539,60 +410,34 @@
     if (!options.mount) textarea.parentNode.insertBefore(host, textarea.nextSibling);
     host.classList.add('tmm-bar-host');
     var previewBox = el('div', { class: 'tmm-live', hidden: true });
-    var label = el('div', { class: 'tmm-live-label', text: 'How it will look' });
-    var liveBody = el('div', { class: 'tmm-live-body' });
-    previewBox.appendChild(label); previewBox.appendChild(liveBody);
-    var tidy = el('button', { type: 'button', class: 'tmm-chip', text: 'Tidy equations', title: 'Wrap detected equations so they are saved as maths', hidden: true });
-    var equation = el('button', { type: 'button', class: 'tmm-chip tmm-chip-main', 'aria-haspopup': 'dialog' }, [el('span', { 'aria-hidden': 'true', text: '∑ ' }), 'Equation']);
-    host.appendChild(el('div', { class: 'tmm-bar' }, [equation, tidy]));
-    host.appendChild(previewBox);
-
-    function refresh() {
-      var v = textarea.value || '';
-      var blocks = parse(v);
-      var any = blocks.some(function (b) { return b.type === 'math'; });
-      previewBox.hidden = !any;
-      tidy.hidden = !any || normalize(v) === v;
-      if (any) renderInto(liveBody, v);
-    }
+    previewBox.appendChild(el('div', { class: 'tmm-live-label', text: 'Notation preview' }));
+    var previewBody = el('div', { class: 'tmm-live-body' }); previewBox.appendChild(previewBody);
+    var add = el('button', { type: 'button', class: 'tmm-chip tmm-chip-main', 'aria-haspopup': 'dialog', text: '＋ Add notation' });
+    host.appendChild(el('div', { class: 'tmm-bar' }, [add])); host.appendChild(previewBox);
+    function refresh() { var blocks = parse(textarea.value || ''), has = blocks.some(function (x) { return x.type === 'math'; }); previewBox.hidden = !has; if (has) renderInto(previewBody, textarea.value || ''); }
     var timer = null;
-    function schedule() { global.clearTimeout(timer); timer = global.setTimeout(refresh, 150); }
-    textarea.addEventListener('input', schedule);
-    textarea.addEventListener('change', schedule);
-    tidy.addEventListener('click', function () { setNativeValue(textarea, normalize(textarea.value)); });
-    equation.addEventListener('click', function () {
-      var v = textarea.value, s = textarea.selectionStart == null ? v.length : textarea.selectionStart, e = textarea.selectionEnd == null ? s : textarea.selectionEnd;
-      var target = null;
-      parse(v).forEach(function (b) { if (b.type === 'math' && s >= b.start && s <= b.end && e <= b.end) target = b; });
-      openEditor({
-        initial: target ? target.source : '', display: target ? !!target.display : false,
-        onInsert: function (src, display) {
-          var wrapped = display ? '$$' + src + '$$' : '$' + src + '$';
-          var from = target ? target.start : s, to = target ? target.end : e;
-          var needsSpaceBefore = !target && from > 0 && !/[\s(\[{]$/.test(v.slice(0, from)) && !display;
-          var out = v.slice(0, from) + (needsSpaceBefore ? ' ' : '') + (display && from > 0 && v.charAt(from - 1) !== '\n' ? '\n' : '') + wrapped + (display ? '\n' : '') + v.slice(to);
-          setNativeValue(textarea, out);
-          try { textarea.focus(); } catch (err) { /* ignore */ }
-        }
-      });
+    function schedule() { global.clearTimeout(timer); timer = global.setTimeout(refresh, 100); }
+    textarea.addEventListener('input', schedule); textarea.addEventListener('change', schedule);
+    add.addEventListener('click', function () {
+      var value = textarea.value || '', start = textarea.selectionStart == null ? value.length : textarea.selectionStart, end = textarea.selectionEnd == null ? start : textarea.selectionEnd, target = null;
+      parse(value).forEach(function (block) { if (block.type === 'math' && block.notation && start >= block.start && start <= block.end && end <= block.end) target = block; });
+      openEditor({ initial: target ? target.source : '', onInsert: function (notation) {
+        var wrapped = '⟦' + notation + '⟧', from = target ? target.start : start, to = target ? target.end : end;
+        var output = value.slice(0, from) + wrapped + value.slice(to);
+        setNativeValue(textarea, output);
+        try { textarea.focus(); textarea.setSelectionRange(from + wrapped.length, from + wrapped.length); } catch (e) { /* ignore */ }
+      }});
     });
     refresh();
-    var cleanup = function () {
-      global.clearTimeout(timer);
-      textarea.removeEventListener('input', schedule); textarea.removeEventListener('change', schedule);
-      if (!options.mount && host.parentNode) host.parentNode.removeChild(host); else host.textContent = '';
-      textarea.__tmmEnhanced = null; textarea.__tmmRefresh = null;
-    };
-    textarea.__tmmEnhanced = cleanup;
-    textarea.__tmmRefresh = refresh;   // lets a framework tell us the value was changed from outside
-    return cleanup;
+    var cleanup = function () { global.clearTimeout(timer); textarea.removeEventListener('input', schedule); textarea.removeEventListener('change', schedule); if (!options.mount && host.parentNode) host.parentNode.removeChild(host); else host.textContent = ''; textarea.__tmmEnhanced = null; textarea.__tmmRefresh = null; };
+    textarea.__tmmEnhanced = cleanup; textarea.__tmmRefresh = refresh; return cleanup;
   }
 
   var api = {
-    version: VERSION, parse: parse, normalize: normalize, toPlain: toPlain, hasMath: hasMath,
+    version: VERSION, parse: parse, normalize: normalize, toPlain: toPlain, hasMath: hasMath, notationToTex: notationToTex,
     renderInto: renderInto, hydrate: hydrate, enhance: enhance, openEditor: openEditor,
     ready: function () { return loadKatex(); }, baseUrl: function () { return baseUrl; },
-    _groups: GROUPS
+    notationSyntax: 'TeachMate notation v1'
   };
   if (typeof module === 'object' && module.exports) module.exports = api;
   global.TMMath = api;
