@@ -17,7 +17,7 @@
   'use strict';
   if (global.TMMath && global.TMMath.version) return;
 
-  var VERSION = '2.0.0';
+  var VERSION = '2.1.0';
   var LIMITS = { source: 3000, text: 60000 };
 
   /* ───────────────────────── 1. parsing ───────────────────────── */
