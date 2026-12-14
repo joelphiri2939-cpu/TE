@@ -255,11 +255,11 @@ function studentResult(r) {
     assignmentTitle: r.assignmentTitle || '', subject: r.subject || '', teacherName: r.teacherName || '',
     submittedAt: toIso(r.submittedAt), markedAt: toIso(r.markedAt), releasedAt: toIso(r.releasedAt), late: !!r.late,
     totalAwarded: r.totalAwarded, totalPossible: r.totalPossible, percentage: r.percentage,
-    overallFeedback: r.overallFeedback || '',
+    overallFeedback: r.overallFeedback || '', overallFeedbackContent: r.overallFeedbackContent || null,
     correction: r.correction ? { reason: r.correction.reason, correctedAt: toIso(r.releasedAt) } : null,
     questions: (r.questions || []).map((q) => ({
-      index: q.index, type: q.type, prompt: q.prompt, maxMarks: q.maxMarks, awarded: q.awarded,
-      answerText: q.answerText, feedback: q.feedback || '', modelAnswer: q.modelAnswer || null
+      index: q.index, type: q.type, prompt: q.prompt, promptContent: q.promptContent || null, maxMarks: q.maxMarks, awarded: q.awarded,
+      answerText: q.answerText, answerContent: q.answerContent || null, feedback: q.feedback || '', feedbackContent: q.feedbackContent || null, modelAnswer: q.modelAnswer || null, modelAnswerContent: q.modelAnswerContent || null
     }))
   };
 }
@@ -981,6 +981,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!(totalPossible > 0)) throw new HttpError(409, 'no_marks', 'This assignment has no marks to award, so it cannot be marked.');
     const cleanMarks = parseMarks(body.marksByQuestion, guide);
     const cleanFeedback = parseQuestionFeedback(body.questionFeedback, guide);
+    const feedbackContent = body.feedbackContent ? cleanContentDocument(body.feedbackContent) : null;
+    const questionFeedbackContent = cleanContentMap(body.questionFeedbackContent, cleanFeedback);
     const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
     if (releaseFeedback && !complete) throw new HttpError(409, 'incomplete', 'Mark every question before releasing feedback to the student.');
     const markedCount = Object.keys(cleanMarks).length;
@@ -1029,7 +1031,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const details = { changes: changes.slice(0, LIMITS_MARKING.audit), feedbackChanged: JSON.stringify(cur.questionFeedback || {}) !== JSON.stringify(cleanFeedback) || (cur.feedback || '') !== overall };
 
       const patch = {
-        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, shareModelAnswers, feedback: overall,
+        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, questionFeedbackContent, shareModelAnswers, feedback: overall, feedbackContent,
         score, percentage, totalPossible, marked: markedCount > 0, markingStatus: complete ? 'complete' : 'in_progress',
         markVersion: newVersion, contentHash: hash, markedBy: u.uid, markedAt: serverTime
       };
@@ -1068,16 +1070,16 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         assignmentTitle: String(assignment.title || ''), subject: String(assignment.subject || ''), assignmentRevision: Number(cur.assignmentRevision) || 0,
         teacherId: assignment.teacherId, teacherName: u.name || '', markedBy: u.uid, markedAt: serverTime, releasedAt: serverTime,
         submittedAt: cur.receivedAt || null, late: !!cur.late,
-        totalAwarded: score, totalPossible, percentage, overallFeedback: overall, contentHash: hash,
+        totalAwarded: score, totalPossible, percentage, overallFeedback: overall, overallFeedbackContent: feedbackContent, contentHash: hash,
         previousVersion: releasedVersion || null, correction: isCorrection ? { reason, by: u.uid } : null,
         questions: guide.map((g, i) => {
           const q = (Array.isArray(assignment.questions) ? assignment.questions[i] : null) || {};
           const item = {
-            index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000),
-            maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]),
-            feedback: cleanFeedback[String(i)] || ''
+            index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000), promptContent: q.promptContent || null,
+            maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]), answerContent: cur.answerContent && cur.answerContent[String(i)] || null,
+            feedback: cleanFeedback[String(i)] || '', feedbackContent: questionFeedbackContent[String(i)] || null
           };
-          if (shareModelAnswers && g.expectedAnswer) item.modelAnswer = String(g.expectedAnswer).slice(0, 4000);
+          if (shareModelAnswers && g.expectedAnswer) { item.modelAnswer = String(g.expectedAnswer).slice(0, 4000); item.modelAnswerContent = g.expectedAnswerContent || null; }
           return item;
         })
       };
