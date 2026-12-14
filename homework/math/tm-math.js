@@ -211,17 +211,18 @@
     function slashAt(s){var stack=[],found=-1;for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch==='/'){if(found>=0)return -1;found=k;}}return found;}
     function additive(s){var stack=[];for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&(ch==='+'||ch==='='||(ch==='-'&&k>0&&!/[eE]/.test(s.charAt(k-1)))))return true;}return false;}
     function formula(w){var re=/([A-Z][a-z]?)(\d*)/g,m,out='',pos=0;while((m=re.exec(w))){if(m.index!==pos||!elements[m[1]])return null;out+=bs+'mathrm{'+m[1]+'}'+(m[2]?'_{'+m[2]+'}':'');pos=re.lastIndex;}return pos===w.length&&pos?out:null;}
-    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i);return{tex:render(s.slice(i+1,end)),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:num[0],end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµΩ]+/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
+    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i),inner=s.slice(i+1,end).trim();return{tex:/^[0-9]+[+-]$/.test(inner)?inner:render(inner),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:num[0],end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµΩ]+/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
+    function splitTop(s,separator){var parts=[],stack=[],start=0;for(var z=0;z<s.length;z++){var ch=s.charAt(z);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch===separator){parts.push(s.slice(start,z));start=z+1;}}parts.push(s.slice(start));return parts;}
     function render(s){
-      var out='',i=0,prior=false;
+      var out='',i=0,prior=false,previousChemical=false;
       while(i<s.length){
         var ch=s.charAt(i);
-        if(/\s/.test(ch)){out+='\\\\,';i++;prior=false;continue;}
+        if(/\s/.test(ch)){out+='\\,';i++;prior=false;previousChemical=false;continue;}
         if(ch==='('||ch==='['||ch==='{'){
           var end=closeAt(s,i),inner=s.slice(i+1,end),slash=slashAt(inner);
-          if(prior)out+=bs+'cdot ';
+          if(prior&&!previousChemical)out+=bs+'cdot ';
           if(slash>=0&&!additive(inner)){var num=inner.slice(0,slash).trim(),den=inner.slice(slash+1).trim();if(!num||!den)throw new Error('A fraction needs a numerator and denominator.');out+=bs+'frac{'+render(num)+'}{'+render(den)+'}';}
-          else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\\\}';out+=left+render(inner)+right;}
+          else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\}';out+=left+render(inner)+right;}
           i=end+1;var trailing=s.slice(i).match(/^\d+/);if(trailing){out+='_{'+trailing[0]+'}';i+=trailing[0].length;}prior=true;continue;
         }
         if(ch==='^'||ch==='_'){var a=atom(s,i+1);out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
@@ -229,14 +230,14 @@
         if(s.slice(i,i+2)==='->'){out+=bs+'rightarrow ';i+=2;prior=false;continue;}
         if(s.slice(i,i+2)==='<='){out+=bs+'leq ';i+=2;prior=false;continue;}
         if(s.slice(i,i+2)==='>='){out+=bs+'geq ';i+=2;prior=false;continue;}
-        if(s.slice(i,i+2)==='!='){out+=bs+'ne ';i+=2;prior=false;continue;}
+        if(s.slice(i,i+2)==='!='){out+=bs+'ne ';i+=2;prior=false;previousChemical=false;continue;}
         var number=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);
-        if(number){out+=number[0].replace(',','{,}');i+=number[0].length;prior=true;continue;}
+        if(number){out+=number[0].replace(',','{,}');i+=number[0].length;prior=true;previousChemical=false;continue;}
         var wm=s.slice(i).match(/^[A-Za-zµΩ]+/);
         if(wm){var word=wm[0],f=formula(word);if(word==='sqrt'&&/[([{]/.test(s.charAt(i+word.length))){var st=i+word.length,ce=closeAt(s,st);out+=bs+'sqrt{'+render(s.slice(st+1,ce))+'}';i=ce+1;prior=true;continue;}if(prior&&(isUnit(word)||f))out+='\\\\,';out+=greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word;i+=word.length;prior=true;continue;}
         var ops={'+':' + ','-':' - ','*':bs+'times ','×':bs+'times ','·':bs+'cdot ','/':' / ','÷':bs+'div ','=':' = ','<':' < ','>':' > ','≤':bs+'leq ','≥':bs+'geq ','≠':bs+'ne ','≈':bs+'approx ','±':bs+'pm ','∞':bs+'infty ','∑':bs+'sum ','∫':bs+'int ','∂':bs+'partial ','∇':bs+'nabla ','→':bs+'rightarrow ','←':bs+'leftarrow ','↔':bs+'leftrightarrow ','⇌':bs+'rightleftharpoons ','°':'^{'+bs+'circ}','%':bs+'%','π':bs+'pi ','&':bs+'&','|':bs+'mid '};
-        if(ops[ch]){out+=ops[ch];i++;prior=false;continue;}
-        if(ch===','){out+=',';i++;prior=false;continue;}if(ch===';'){out+='\\\\;';i++;prior=false;continue;}if(ch==='.'){out+='.';i++;prior=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
+        if(ops[ch]){out+=ops[ch];i++;prior=false;previousChemical=false;continue;}
+        if(ch===','){out+=',';i++;prior=false;previousChemical=false;continue;}if(ch===';'){out+='\\;';i++;prior=false;previousChemical=false;continue;}if(ch==='.'){out+='.';i++;prior=false;previousChemical=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
         throw new Error('Unsupported notation symbol: '+ch);
       }
       return out;
