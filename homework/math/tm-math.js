@@ -178,7 +178,7 @@
     var units = new Set(('m s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV').split(' '));
     var greek = new Set(('alpha beta gamma delta theta lambda mu pi rho sigma phi omega Delta Sigma Omega').split(' '));
     var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
-    function isChemicalFormula(value) { var re = /([A-Z][a-z]?)(\\d*)/g, match, at = 0; while ((match = re.exec(value))) { if (match.index !== at || !elements.has(match[1])) return false; at = re.lastIndex; } return at === value.length && at > 0; }
+    function isChemicalFormula(value) { var re = /([A-Z][a-z]?)(\d*)/g, match, at = 0; while ((match = re.exec(value))) { if (match.index !== at || !elements.has(match[1])) return false; at = re.lastIndex; } return at === value.length && at > 0; }
     function isUnitSymbol(value) { if (units.has(value)) return true; return prefixes.some(function (prefix) { return value.indexOf(prefix) === 0 && units.has(value.slice(prefix.length)); }); }
     function sequence(expected) {
       var children = [];
