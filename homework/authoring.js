@@ -382,7 +382,7 @@
     if (draft.paperId) {
       const paper = (draft.attachments || []).find(function (attachment) { return attachment.id === draft.paperId; });
       if (!paper) add('attachments', 'materials', 'The selected past paper is missing. Upload it again or choose another file.');
-      else if (!/^(application\/pdf|image\/)/i.test(paper.type || '')) add('attachments', 'materials', 'The past paper must be a PDF or a picture so students can read it in the app.');
+      else if (!/^(application\/pdf|image\/(jpeg|png))$/i.test(paper.type || '')) add('attachments', 'materials', 'Use a PDF, JPG or PNG as the past paper.');
     }
     questions.forEach(function (q, i) {
       questionErrors(Object.assign(makeQuestion(q.type), q), blobs).forEach(function (message) {
@@ -1257,7 +1257,7 @@
                 }
               });
             }),
-            draft.attachments.filter(function (a) { return /^(application\/pdf|image\/)/i.test(a.type || ''); }).length ? h('div', { className: 'tma-card tma-stack tma-paperpick' },
+            draft.attachments.filter(function (a) { return /^(application\/pdf|image\/(jpeg|png))$/i.test(a.type || ''); }).length ? h('div', { className: 'tma-card tma-stack tma-paperpick' },
               h('strong', null, 'Past paper'),
               h('p', { className: 'tma-hint' }, 'Pick the file that is the examination paper. It is shown to students exactly as uploaded (nothing is converted to text).'),
               draft.attachments.filter(function (a) { return /^(application\/pdf|image\/)/i.test(a.type || ''); }).map(function (a) {
@@ -1273,7 +1273,7 @@
                 } }), ' This is the past paper: ' + a.name);
               }),
               draft.paperId ? h(Field, { label: 'Paper title shown to students' }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })) : null,
-              draft.paperId ? button('Stop using a past paper', function () { set({ paperId: '', paperTitle: '' }); }, 'ghost') : null) : null
+              draft.paperId ? button('Stop using a past paper', function () { const questions = draft.questions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); }); set({ paperId: '', paperTitle: '', questions: questions }); }, 'ghost') : null) : null
           ));
       } else if (section === 'settings') {
         content = h('div', null,
