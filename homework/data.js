@@ -274,6 +274,26 @@
   function prepare(draft, blobs) {
     const view = Authoring().toLearnerView(draft);
     const key = Authoring().toTeacherKey(draft);
+    function contentDocument(value) {
+      value = String(value == null ? '' : value);
+      if (global.TMMath && typeof global.TMMath.toStructured === 'function') return global.TMMath.toStructured(value);
+      const slash = String.fromCharCode(92), dollar = String.fromCharCode(36);
+      if (value.indexOf('⟦') >= 0 || value.indexOf(slash + '(') >= 0 || value.indexOf(slash + '[') >= 0 || value.indexOf(dollar) >= 0) throw makeError('not_ready', 'The notation engine must load before this assignment can be published. Refresh and try again.');
+      return { schema: 'teachmate.rich-content', version: 1, blocks: [{ type: 'text', text: value }] };
+    }
+    view.contentVersion = 1;
+    view.instructionsContent = contentDocument(view.instructions);
+    view.assessmentInstructionsContent = contentDocument(view.assessmentInstructions);
+    view.questions.forEach(function (question) {
+      question.promptContent = contentDocument(question.prompt || '');
+      question.instructionsContent = contentDocument(question.instructions || '');
+      question.contentVersion = 1;
+    });
+    key.contentVersion = 1;
+    key.questions.forEach(function (question) {
+      question.expectedAnswerContent = contentDocument(question.expectedAnswer || '');
+      question.rubricContent = contentDocument(question.rubric || '');
+    });
     const files = [];
     const add = function (kind, resourceId, name, blob) {
       return sha256(blob).then(function (hash) {
