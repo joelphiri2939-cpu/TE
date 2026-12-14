@@ -153,7 +153,7 @@
           scroller.addEventListener('scroll', trackPage, { passive: true });
           if (Number.isFinite(Number(options.scrollTop))) scroller.scrollTop = Math.max(0, Number(options.scrollTop));
         });
-      }).catch(function (e) { if (!destroyed) failed(e && /password/i.test(e.message || '') ? 'This PDF is password protected.' : 'This PDF could not be opened.'); });
+      }).catch(function (e) { if (!destroyed) { var message = e && /password/i.test(e.message || '') ? 'This PDF is password protected.' : e && /more than 300 pages/i.test(e.message || '') ? e.message : 'This PDF could not be opened.'; failed(message); } });
     }
 
     function width() { return Math.max(260, (scroller.clientWidth || 360) - 16); }
