@@ -190,7 +190,29 @@
       if (!assignmentId || !studentId || !state.server || typeof state.server.getTeacherSubmission !== 'function') {
         throw makeError('invalid', 'The assignment and student are required.');
       }
-      return state.server.getTeacherSubmission(assignmentId, studentId);
+      return state.server.getTeacherSubmission(assignmentId, studentId).then(function (detail) {
+        if (!detail) return detail;
+        detail.answerContent = detail.answerContent || {};
+        Object.keys(detail.answers || {}).forEach(function (key) {
+          const value = detail.answers[key];
+          const text = typeof value === 'string' ? value : value && typeof value.text === 'string' ? value.text : '';
+          if (text && !detail.answerContent[key]) detail.answerContent[key] = makeContentDocument(text);
+        });
+        detail.feedbackContent = detail.feedbackContent || makeContentDocument(detail.feedback || '');
+        detail.questionFeedbackContent = detail.questionFeedbackContent || {};
+        Object.keys(detail.questionFeedback || {}).forEach(function (key) {
+          if (!detail.questionFeedbackContent[key]) detail.questionFeedbackContent[key] = makeContentDocument(detail.questionFeedback[key]);
+        });
+        (detail.questions || []).forEach(function (question) {
+          if (!question.promptContent) question.promptContent = makeContentDocument(question.prompt || '');
+          if (!question.instructionsContent) question.instructionsContent = makeContentDocument(question.instructions || '');
+        });
+        (detail.markingGuide || []).forEach(function (question) {
+          if (!question.expectedAnswerContent) question.expectedAnswerContent = makeContentDocument(question.expectedAnswer || '');
+          if (!question.rubricContent) question.rubricContent = makeContentDocument(question.rubric || '');
+        });
+        return detail;
+      });
     });
   }
 
