@@ -1,5 +1,5 @@
 /*!
- * TeachMate Mathematics layer         homework/math/tm-math.js        Version 1.0.0
+ * TeachMate Mathematics layer         homework/math/tm-math.js        Version 2.0.0
  *
  * Shared, subject-independent notation for TeachMate TE and TeachMate Office.
  * Learners and teachers explicitly open the same notation composer. Notation is
@@ -17,7 +17,7 @@
   'use strict';
   if (global.TMMath && global.TMMath.version) return;
 
-  var VERSION = '1.0.0';
+  var VERSION = '2.0.0';
   var LIMITS = { source: 3000, text: 60000 };
 
   /* ───────────────────────── 1. parsing ───────────────────────── */
