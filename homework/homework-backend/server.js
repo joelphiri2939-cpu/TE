@@ -89,8 +89,8 @@ const LIMITS_MARKING = { feedback: 5000, questionFeedback: 2000, reason: 500, an
 const PHOTO_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const PHOTO = { maxBytes: 3 * 1024 * 1024, perQuestion: 4, perAssignment: 16, types: /^image\/(jpeg|png|webp)$/, ttl: 600 };
 
-// An answer is a string, a number, a list, or {text, photos}. Nothing else is accepted, and nothing is ever executed or
-// rendered from it on the server: mathematics is LaTeX source text and is displayed by the apps with KaTeX (trust=false).
+// An answer is a string, a number, a list, or {text, photos}. Inline notation uses the shared
+// readable notation markers and is compiled only in the clients; nothing is executed or rendered here.
 function cleanAnswers(answers) {
   const out = {};
   for (const [k, v] of Object.entries(answers)) {
