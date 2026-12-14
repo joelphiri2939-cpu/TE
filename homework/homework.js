@@ -25,7 +25,7 @@
     } catch (e) { /* equations then simply show as text */ }
   })();
 
-  const MODULE_VERSION = '1.4.0';
+  const MODULE_VERSION = '1.5.0';
   const ERROR_PREFIX = '[TeachMate Homework]';
 
   if (!global || !global.document) {

@@ -19,7 +19,7 @@
   'use strict';
 
   const MODULE = 'TeachMateHomeworkData';
-  const VERSION = '1.0.0';
+  const VERSION = '1.1.0';
   const SCHEMA = 1;
   const LIVE = ['published', 'closed', 'archived'];
   const TRANSITIONS = { published: ['closed', 'archived'], closed: ['published', 'archived'], archived: ['closed'] };
