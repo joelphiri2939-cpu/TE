@@ -869,7 +869,6 @@
       const [activeId, setActiveId] = useState('');
       const [sidebar, setSidebar] = useState(function () { return !(global.matchMedia && global.matchMedia('(max-width: 800px)').matches); });
       const [picker, setPicker] = useState(false);
-      const [quick, setQuick] = useState('');
       const [diagramFor, setDiagramFor] = useState('');
       const [status, setStatus] = useState({ kind: existingId ? 'saved' : 'new', text: existingId ? 'Saved on this device' : 'Not saved yet' });
       const [conflict, setConflict] = useState(false);
@@ -1250,7 +1249,10 @@
                 key: a.id, file: a, blob: blobs.current[a.id],
                 onRemove: function () {
                   const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle;
-                  set({ attachments: before.filter(function (x) { return x.id !== a.id; }), paperId: beforePaper === a.id ? '' : beforePaper });
+                  const questions = beforePaper === a.id
+                    ? draft.questions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); })
+                    : draft.questions;
+                  set({ attachments: before.filter(function (x) { return x.id !== a.id; }), paperId: beforePaper === a.id ? '' : beforePaper, questions: questions });
                   setToast({ message: a.name + ' removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle }); } });
                 }
               });

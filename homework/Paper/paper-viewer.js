@@ -85,7 +85,7 @@
         el('button', { type: 'button', 'aria-label': 'Zoom out', text: '−', onclick: function () { setZoom(zoom - 0.25); } }),
         zoomLabel,
         el('button', { type: 'button', 'aria-label': 'Zoom in', text: '+', onclick: function () { setZoom(zoom + 0.25); } }),
-        el('button', { type: 'button', 'aria-label': 'Close the paper', class: 'tmp-close', text: '×', onclick: close })
+        el('button', { type: 'button', 'aria-label': 'Back to answers', class: 'tmp-close', text: '×', onclick: close })
       ])]);
     var foot = null;
     if (options.questions && options.questions.length) {
@@ -106,7 +106,7 @@
       if (objectUrl) global.URL.revokeObjectURL(objectUrl);
       if (back.parentNode) back.parentNode.removeChild(back);
       doc.body.classList.remove('tmp-open');
-      if (options.onClose) options.onClose();
+      if (options.onClose) options.onClose({ scrollTop: scroller.scrollTop });
       try { previouslyFocused && previouslyFocused.focus && previouslyFocused.focus(); } catch (e) { /* ignore */ }
     }
 
@@ -119,7 +119,7 @@
     if (!blob) failed('The paper is not available.');
     else if (!isPdf) {
       img = el('img', { class: 'tmp-img', alt: options.title || 'Past paper', src: objectUrl });
-      img.onload = function () { status.remove(); pageLabel.textContent = ''; };
+      img.onload = function () { status.remove(); pageLabel.textContent = ''; if (Number.isFinite(Number(options.scrollTop))) scroller.scrollTop = Math.max(0, Number(options.scrollTop)); };
       img.onerror = function () { img.remove(); failed('This file is not a picture the app can show.'); };
       stage.appendChild(img);
     } else {
@@ -141,6 +141,7 @@
           pages.forEach(function (p) { observer.observe(p.holder); });
           relayout();
           scroller.addEventListener('scroll', trackPage, { passive: true });
+          if (Number.isFinite(Number(options.scrollTop))) scroller.scrollTop = Math.max(0, Number(options.scrollTop));
         });
       }).catch(function (e) { if (!destroyed) failed(e && /password/i.test(e.message || '') ? 'This PDF is password protected.' : 'This PDF could not be opened.'); });
     }
