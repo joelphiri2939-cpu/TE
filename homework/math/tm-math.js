@@ -146,6 +146,116 @@
     return render(source);
   }
 
+  /* ───────────────────────── 1b. versioned structured content ───────── */
+  // The readable string remains the compatibility representation. This document
+  // is the durable typed representation used by new assignments, answers and feedback.
+  var CONTENT_SCHEMA = 'teachmate.rich-content';
+  var CONTENT_VERSION = 1;
+  function syntaxTree(source) {
+    var tokens = [], i = 0, count = 0;
+    while (i < source.length) {
+      var rest = source.slice(i), m;
+      if (/^\s/.test(rest)) { i++; continue; }
+      if ((m = rest.match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/))) {
+        tokens.push({ type: 'number', value: m[0] }); i += m[0].length;
+      } else if ((m = rest.match(/^[A-Za-zµμΩ]+(?:\d+)?/))) {
+        tokens.push({ type: 'identifier', value: m[0] }); i += m[0].length;
+      } else if ((m = rest.match(/^(?:<->|->|<=|>=|!=|⇌|→|←|↔|≤|≥|≠|≈|±|×|÷|∑|∫|∂|∇)/))) {
+        tokens.push({ type: 'operator', value: m[0] }); i += m[0].length;
+      } else if ('()[]{}'.indexOf(rest.charAt(0)) >= 0) {
+        var c = rest.charAt(0);
+        tokens.push({ type: c === '(' || c === '[' || c === '{' ? 'open' : 'close', value: c }); i++;
+      } else if ('+-*/^_=<>%,;.&|°\''.indexOf(rest.charAt(0)) >= 0) {
+        var op = rest.charAt(0);
+        tokens.push({ type: op === ',' || op === ';' ? 'separator' : 'operator', value: op }); i++;
+      } else {
+        throw new Error('Unsupported notation symbol: ' + rest.charAt(0));
+      }
+      if (++count > 1200) throw new Error('This expression is too complex to store.');
+    }
+    var pairs = { '(': ')', '[': ']', '{': '}' }, pos = 0, nodes = 0;
+    function sequence(expected) {
+      var children = [];
+      while (pos < tokens.length) {
+        var token = tokens[pos++];
+        if (token.type === 'close') {
+          if (!expected || token.value !== expected) throw new Error('The brackets do not match.');
+          return children;
+        }
+        if (token.type === 'open') {
+          var inner = sequence(pairs[token.value]);
+          var slash = -1;
+          for (var k = 0; k < inner.length; k++) if (inner[k].type === 'operator' && inner[k].value === '/') {
+            if (slash >= 0) { slash = -2; break; }
+            slash = k;
+          }
+          if (slash > 0 && slash < inner.length - 1 && !inner.some(function (n) { return n.type === 'operator' && /^(?:\+|-|=|<|>|<=|>=)$/.test(n.value); })) {
+            children.push({ type: 'fraction', numerator: inner.slice(0, slash), denominator: inner.slice(slash + 1), bracket: token.value });
+          } else children.push({ type: 'group', bracket: token.value, children: inner });
+        } else children.push(token);
+        if (++nodes > 1600) throw new Error('This expression is too complex to store.');
+      }
+      if (expected) throw new Error('A closing bracket is missing.');
+      return children;
+    }
+    var children = sequence(null);
+    // Promote function calls to typed nodes while retaining their full argument tree.
+    var promoted = [];
+    for (var j = 0; j < children.length; j++) {
+      var current = children[j], next = children[j + 1];
+      if (current.type === 'identifier' && (current.value === 'sqrt' || current.value === 'matrix') && next && next.type === 'group') {
+        promoted.push({ type: 'function', name: current.value, argument: next.children, bracket: next.bracket }); j++;
+      } else promoted.push(current);
+    }
+    return { type: 'expression', version: 1, children: promoted };
+  }
+  function toStructured(text) {
+    text = text == null ? '' : String(text);
+    if (text.length > LIMITS.text) throw new Error('This content is too long to structure.');
+    var blocks = parse(text).map(function (b) {
+      if (b.type === 'text') return { type: 'text', text: b.value };
+      if (b.notation) return { type: 'notation', syntax: 'teachmate-notation-v1', source: b.source, display: !!b.display, ast: syntaxTree(b.source) };
+      return { type: 'notation', syntax: 'latex-legacy-v1', source: b.source, display: !!b.display };
+    });
+    return { schema: CONTENT_SCHEMA, version: CONTENT_VERSION, blocks: blocks };
+  }
+  function validateStructured(document) {
+    if (!document || document.schema !== CONTENT_SCHEMA || document.version !== CONTENT_VERSION || !Array.isArray(document.blocks) || document.blocks.length > 2000) return false;
+    var total = 0;
+    function validNode(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 40) return false;
+      if (node.type === 'expression') return node.version === 1 && Array.isArray(node.children) && node.children.length <= 1600 && node.children.every(function (n) { return validNode(n, depth + 1); });
+      if (node.type === 'number' || node.type === 'identifier' || node.type === 'operator' || node.type === 'separator') return typeof node.value === 'string' && node.value.length <= 40;
+      if (node.type === 'group') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.children) && node.children.every(function (n) { return validNode(n, depth + 1); });
+      if (node.type === 'fraction') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.numerator) && Array.isArray(node.denominator) && node.numerator.every(function (n) { return validNode(n, depth + 1); }) && node.denominator.every(function (n) { return validNode(n, depth + 1); });
+      if (node.type === 'function') return ['sqrt', 'matrix'].indexOf(node.name) >= 0 && Array.isArray(node.argument) && node.argument.every(function (n) { return validNode(n, depth + 1); });
+      return false;
+    }
+    for (var i = 0; i < document.blocks.length; i++) {
+      var b = document.blocks[i];
+      if (!b || typeof b !== 'object') return false;
+      if (b.type === 'text') { if (typeof b.text !== 'string') return false; total += b.text.length; }
+      else if (b.type === 'notation' && typeof b.source === 'string' && b.source.length > 0 && b.source.length <= LIMITS.source) {
+        total += b.source.length;
+        if (b.syntax === 'teachmate-notation-v1' && !validNode(b.ast, 0)) return false;
+        if (b.syntax !== 'teachmate-notation-v1' && b.syntax !== 'latex-legacy-v1') return false;
+      } else return false;
+      if (total > LIMITS.text) return false;
+    }
+    return true;
+  }
+  function fromStructured(document) {
+    if (!validateStructured(document)) throw new Error('This structured content is invalid or uses an unsupported version.');
+    return document.blocks.map(function (b) {
+      if (b.type === 'text') return b.text;
+      return b.syntax === 'teachmate-notation-v1' ? '⟦' + b.source + '⟧' : (b.display ? '\\[' + b.source + '\\]' : '\\(' + b.source + '\\)');
+    }).join('');
+  }
+  function renderStructured(el, document) {
+    if (!el) return el;
+    return renderInto(el, fromStructured(document));
+  }
+
   /** Same content, with every recognised equation wrapped in explicit delimiters. */
   function normalize(text) {
     text = text == null ? '' : String(text);
@@ -340,6 +450,7 @@
 
   var api = {
     version: VERSION, parse: parse, normalize: normalize, toPlain: toPlain, hasMath: hasMath, notationToTex: notationToTex,
+    contentSchema: CONTENT_SCHEMA, contentVersion: CONTENT_VERSION, toStructured: toStructured, fromStructured: fromStructured, validateStructured: validateStructured, renderStructured: renderStructured,
     renderInto: renderInto, hydrate: hydrate, enhance: enhance, openEditor: openEditor,
     ready: function () { return loadKatex(); }, baseUrl: function () { return baseUrl; },
     notationSyntax: 'TeachMate notation v1'
