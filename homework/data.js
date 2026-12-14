@@ -313,11 +313,21 @@
     const key = Authoring().toTeacherKey(draft);
     const contentDocument = makeContentDocument;
     view.contentVersion = 1;
+    view.titleContent = contentDocument(view.title);
+    view.topicContent = contentDocument(view.topic);
+    view.learningObjectivesContent = contentDocument(view.learningObjectives);
     view.instructionsContent = contentDocument(view.instructions);
     view.assessmentInstructionsContent = contentDocument(view.assessmentInstructions);
+    view.lateNoteContent = contentDocument(view.lateNote);
     view.questions.forEach(function (question) {
       question.promptContent = contentDocument(question.prompt || '');
       question.instructionsContent = contentDocument(question.instructions || '');
+      if (Array.isArray(question.options)) question.optionsContent = question.options.map(contentDocument);
+      if (Array.isArray(question.left)) question.leftContent = question.left.map(contentDocument);
+      if (Array.isArray(question.right)) question.rightContent = question.right.map(contentDocument);
+      if (Array.isArray(question.items)) question.itemsContent = question.items.map(contentDocument);
+      if (question.unit) question.unitContent = contentDocument(question.unit);
+      if (Array.isArray(question.parts)) question.parts = question.parts.map(function (part) { return Object.assign({}, part, { labelContent: contentDocument(part.label || ''), unitContent: contentDocument(part.unit || '') }); });
       question.contentVersion = 1;
     });
     key.contentVersion = 1;
