@@ -234,7 +234,26 @@
         var number=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);
         if(number){out+=number[0].replace(',','{,}');i+=number[0].length;prior=true;previousChemical=false;continue;}
         var wm=s.slice(i).match(/^[A-Za-zµΩ]+/);
-        if(wm){var word=wm[0],f=formula(word);if(word==='sqrt'&&/[([{]/.test(s.charAt(i+word.length))){var st=i+word.length,ce=closeAt(s,st);out+=bs+'sqrt{'+render(s.slice(st+1,ce))+'}';i=ce+1;prior=true;continue;}if(prior&&(isUnit(word)||f))out+='\\\\,';out+=greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word;i+=word.length;prior=true;continue;}
+        if(wm){
+          var word=wm[0],f=formula(word);
+          if(word==='matrix'&&/[([{]/.test(s.charAt(i+word.length))){
+            var matrixStart=i+word.length,matrixEnd=closeAt(s,matrixStart);
+            var matrixRows=splitTop(s.slice(matrixStart+1,matrixEnd),';');
+            var matrixCells=matrixRows.map(function(row){return splitTop(row,',');});
+            var matrixWidth=matrixCells[0].length;
+            if(!matrixWidth||matrixCells.some(function(row){return row.length!==matrixWidth||row.some(function(cell){return !cell.trim();});}))throw new Error('A matrix needs the same number of values in every row.');
+            out+=bs+'begin{bmatrix}'+matrixCells.map(function(row){return row.map(function(cell){return render(cell.trim());}).join(' & ');}).join(bs+bs+' ')+bs+'end{bmatrix}';
+            i=matrixEnd+1;prior=true;previousChemical=false;continue;
+          }
+          if(word==='sqrt'&&/[([{]/.test(s.charAt(i+word.length))){
+            var rootStart=i+word.length,rootEnd=closeAt(s,rootStart);
+            out+=bs+'sqrt{'+render(s.slice(rootStart+1,rootEnd))+'}';
+            i=rootEnd+1;prior=true;previousChemical=false;continue;
+          }
+          if(prior&&isUnit(word))out+='\\,';
+          out+=greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word;
+          i+=word.length;prior=true;previousChemical=!!f;continue;
+        }
         var ops={'+':' + ','-':' - ','*':bs+'times ','×':bs+'times ','·':bs+'cdot ','/':' / ','÷':bs+'div ','=':' = ','<':' < ','>':' > ','≤':bs+'leq ','≥':bs+'geq ','≠':bs+'ne ','≈':bs+'approx ','±':bs+'pm ','∞':bs+'infty ','∑':bs+'sum ','∫':bs+'int ','∂':bs+'partial ','∇':bs+'nabla ','→':bs+'rightarrow ','←':bs+'leftarrow ','↔':bs+'leftrightarrow ','⇌':bs+'rightleftharpoons ','°':'^{'+bs+'circ}','%':bs+'%','π':bs+'pi ','&':bs+'&','|':bs+'mid '};
         if(ops[ch]){out+=ops[ch];i++;prior=false;previousChemical=false;continue;}
         if(ch===','){out+=',';i++;prior=false;previousChemical=false;continue;}if(ch===';'){out+='\\;';i++;prior=false;previousChemical=false;continue;}if(ch==='.'){out+='.';i++;prior=false;previousChemical=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
