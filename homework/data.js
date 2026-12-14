@@ -294,7 +294,8 @@
         // The original travels untouched unless covers or a crop must keep part of it from learners.
         return (redact ? Diagram().redactedBase(original, source) : Promise.resolve(original)).then(function (base) {
           const imageId = redact ? makeId() : source.imageId;
-          return add('diagram-image', imageId, 'diagram-' + (i + 1), base).then(function (hash) {
+          const imageExtension = base.type === 'image/jpeg' ? '.jpg' : base.type === 'image/webp' ? '.webp' : '.png';
+          return add('diagram-image', imageId, 'diagram-' + (i + 1) + imageExtension, base).then(function (hash) {
             const learner = Object.assign({}, q.diagram);
             delete learner.imageId;
             const pkg = {
