@@ -213,10 +213,10 @@
     var promoted = [];
     for (var j = 0; j < children.length; j++) {
       var current = children[j], next = children[j + 1];
-      if (current.type === 'identifier' && (current.value === 'sqrt' || current.value === 'matrix') && next && next.type === 'group') {
+      if (current.type === 'symbol' && (current.value === 'sqrt' || current.value === 'matrix') && next && next.type === 'group') {
         promoted.push({ type: 'function', name: current.value, argument: next.children, bracket: next.bracket }); j++;
       } else if (current.type === 'operator' && (current.value === '^' || current.value === '_') && promoted.length && next) {
-        pos++;
+        j++;
         var previous = promoted.pop();
         promoted.push({ type: current.value === '^' ? 'superscript' : 'subscript', base: previous, script: next });
       } else promoted.push(current);
