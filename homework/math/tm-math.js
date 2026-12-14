@@ -198,6 +198,59 @@
     return out;
   }
 
+  /*
+   * Compact, deterministic notation grammar. It accepts nested grouping,
+   * bracketed fractions, powers/subscripts, common operators, Greek symbols,
+   * chemical element tokens and SI unit symbols. It never examines prose.
+   */
+  function notationToTex(source) {
+    source = String(source == null ? '' : source).trim();
+    if (!source || source.length > LIMITS.source) throw new Error('Enter notation of up to 3,000 characters.');
+    var bs = String.fromCharCode(92);
+    var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',theta:'theta',lambda:'lambda',mu:'mu',pi:'pi',rho:'rho',sigma:'sigma',phi:'phi',omega:'omega',Delta:'Delta',Sigma:'Sigma',Omega:'Omega'};
+    var unitList = 'm s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV';
+    var units = Object.create(null); unitList.split(/\s+/).forEach(function(x){units[x]=true;});
+    var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','u','n','p','f','a','z','y','r','q'];
+    var elements = Object.create(null);
+    ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(/\s+/).forEach(function(x){elements[x]=true;});
+    function isUnit(w){if(units[w])return true;for(var j=0;j<prefixes.length;j++){var p=prefixes[j];if(w.indexOf(p)===0&&units[w.slice(p.length)])return true;}return false;}
+    function closeAt(s,start){var pairs={'(':')','[':']','{':'}'},stack=[pairs[s.charAt(start)]];if(!stack[0])throw new Error('Unexpected closing bracket.');for(var k=start+1;k<s.length;k++){var ch=s.charAt(k);if(pairs[ch])stack.push(pairs[ch]);else if(ch===')'||ch===']'||ch==='}'){if(stack.pop()!==ch)throw new Error('The brackets do not match.');if(!stack.length)return k;}}throw new Error('A closing bracket is missing.');}
+    function slashAt(s){var stack=[],found=-1;for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch==='/'){if(found>=0)return -1;found=k;}}return found;}
+    function additive(s){var stack=[];for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&(ch==='+'||ch==='='||(ch==='-'&&k>0&&!/[eE]/.test(s.charAt(k-1)))))return true;}return false;}
+    function formula(w){var re=/([A-Z][a-z]?)(\d*)/g,m,out='',pos=0;while((m=re.exec(w))){if(m.index!==pos||!elements[m[1]])return null;out+=bs+'mathrm{'+m[1]+'}'+(m[2]?'_{'+m[2]+'}':'');pos=re.lastIndex;}return pos===w.length&&pos?out:null;}
+    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i);return{tex:render(s.slice(i+1,end)),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:num[0],end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµΩ]+/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
+    function render(s){
+      var out='',i=0,prior=false;
+      while(i<s.length){
+        var ch=s.charAt(i);
+        if(/\s/.test(ch)){out+='\\\\,';i++;prior=false;continue;}
+        if(ch==='('||ch==='['||ch==='{'){
+          var end=closeAt(s,i),inner=s.slice(i+1,end),slash=slashAt(inner);
+          if(prior)out+=bs+'cdot ';
+          if(slash>=0&&!additive(inner)){var num=inner.slice(0,slash).trim(),den=inner.slice(slash+1).trim();if(!num||!den)throw new Error('A fraction needs a numerator and denominator.');out+=bs+'frac{'+render(num)+'}{'+render(den)+'}';}
+          else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\\\}';out+=left+render(inner)+right;}
+          i=end+1;var trailing=s.slice(i).match(/^\d+/);if(trailing){out+='_{'+trailing[0]+'}';i+=trailing[0].length;}prior=true;continue;
+        }
+        if(ch==='^'||ch==='_'){var a=atom(s,i+1);out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
+        if(s.slice(i,i+3)==='<->'){out+=bs+'leftrightarrow ';i+=3;prior=false;continue;}
+        if(s.slice(i,i+2)==='->'){out+=bs+'rightarrow ';i+=2;prior=false;continue;}
+        if(s.slice(i,i+2)==='<='){out+=bs+'leq ';i+=2;prior=false;continue;}
+        if(s.slice(i,i+2)==='>='){out+=bs+'geq ';i+=2;prior=false;continue;}
+        if(s.slice(i,i+2)==='!='){out+=bs+'ne ';i+=2;prior=false;continue;}
+        var number=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);
+        if(number){out+=number[0].replace(',','{,}');i+=number[0].length;prior=true;continue;}
+        var wm=s.slice(i).match(/^[A-Za-zµΩ]+/);
+        if(wm){var word=wm[0],f=formula(word);if(word==='sqrt'&&/[([{]/.test(s.charAt(i+word.length))){var st=i+word.length,ce=closeAt(s,st);out+=bs+'sqrt{'+render(s.slice(st+1,ce))+'}';i=ce+1;prior=true;continue;}if(prior&&(isUnit(word)||f))out+='\\\\,';out+=greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word;i+=word.length;prior=true;continue;}
+        var ops={'+':' + ','-':' - ','*':bs+'times ','×':bs+'times ','·':bs+'cdot ','/':' / ','÷':bs+'div ','=':' = ','<':' < ','>':' > ','≤':bs+'leq ','≥':bs+'geq ','≠':bs+'ne ','≈':bs+'approx ','±':bs+'pm ','∞':bs+'infty ','∑':bs+'sum ','∫':bs+'int ','∂':bs+'partial ','∇':bs+'nabla ','→':bs+'rightarrow ','←':bs+'leftarrow ','↔':bs+'leftrightarrow ','⇌':bs+'rightleftharpoons ','°':'^{'+bs+'circ}','%':bs+'%','π':bs+'pi ','&':bs+'&','|':bs+'mid '};
+        if(ops[ch]){out+=ops[ch];i++;prior=false;continue;}
+        if(ch===','){out+=',';i++;prior=false;continue;}if(ch===';'){out+='\\\\;';i++;prior=false;continue;}if(ch==='.'){out+='.';i++;prior=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
+        throw new Error('Unsupported notation symbol: '+ch);
+      }
+      return out;
+    }
+    return render(source);
+  }
+
   /** Same content, with every recognised equation wrapped in explicit delimiters. */
   function normalize(text) {
     text = text == null ? '' : String(text);
