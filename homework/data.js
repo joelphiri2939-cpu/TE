@@ -226,9 +226,9 @@
         throw makeError('invalid', 'The assignment, student and marks are required.');
       }
       payload = Object.assign({}, payload, {
-        feedbackContent: makeContentDocument(payload.feedback || ''),
+        feedbackContent: makeContentDocument(String(payload.feedback || '').trim()),
         questionFeedbackContent: Object.keys(payload.questionFeedback || {}).reduce(function (out, key) {
-          if (String(payload.questionFeedback[key] || '').trim()) out[key] = makeContentDocument(payload.questionFeedback[key]);
+          if (String(payload.questionFeedback[key] || '').trim()) out[key] = makeContentDocument(String(payload.questionFeedback[key]).trim());
           return out;
         }, {})
       });
