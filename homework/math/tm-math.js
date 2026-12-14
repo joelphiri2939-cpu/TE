@@ -177,6 +177,9 @@
     var elements = new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' '));
     var units = new Set(('m s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV').split(' '));
     var greek = new Set(('alpha beta gamma delta theta lambda mu pi rho sigma phi omega Delta Sigma Omega').split(' '));
+    var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
+    function isChemicalFormula(value) { var re = /([A-Z][a-z]?)(\\d*)/g, match, at = 0; while ((match = re.exec(value))) { if (match.index !== at || !elements.has(match[1])) return false; at = re.lastIndex; } return at === value.length && at > 0; }
+    function isUnitSymbol(value) { if (units.has(value)) return true; return prefixes.some(function (prefix) { return value.indexOf(prefix) === 0 && units.has(value.slice(prefix.length)); }); }
     function sequence(expected) {
       var children = [];
       while (pos < tokens.length) {
@@ -197,7 +200,7 @@
           } else children.push({ type: 'group', bracket: token.value, children: inner });
         } else if (token.type === 'identifier') {
           var base = token.value.replace(/\d+$/, '');
-          var category = greek.has(token.value) ? 'greek' : elements.has(base) ? 'chemical-element' : units.has(token.value) ? 'si-unit' : 'identifier';
+          var category = greek.has(token.value) ? 'greek' : isChemicalFormula(token.value) ? 'chemical-formula' : elements.has(base) ? 'chemical-element' : isUnitSymbol(token.value) ? 'si-unit' : 'identifier';
           children.push({ type: 'symbol', value: token.value, category: category });
         } else children.push(token);
         if (++nodes > 1600) throw new Error('This expression is too complex to store.');
@@ -225,7 +228,7 @@
     if (text.length > LIMITS.text) throw new Error('This content is too long to structure.');
     var blocks = parse(text).map(function (b) {
       if (b.type === 'text') return { type: 'text', text: b.value };
-      if (b.notation) return { type: 'notation', syntax: 'teachmate-notation-v1', source: b.source, display: !!b.display, ast: syntaxTree(b.source) };
+      if (b.notation) { notationToTex(b.source); return { type: 'notation', syntax: 'teachmate-notation-v1', source: b.source, display: !!b.display, ast: syntaxTree(b.source) }; }
       return { type: 'notation', syntax: 'latex-legacy-v1', source: b.source, display: !!b.display };
     });
     return { schema: CONTENT_SCHEMA, version: CONTENT_VERSION, blocks: blocks };
@@ -237,7 +240,7 @@
       if (!node || typeof node !== 'object' || depth > 40) return false;
       if (node.type === 'expression') return node.version === 1 && Array.isArray(node.children) && node.children.length <= 1600 && node.children.every(function (n) { return validNode(n, depth + 1); });
       if (node.type === 'number' || node.type === 'operator' || node.type === 'separator') return typeof node.value === 'string' && node.value.length <= 40;
-      if (node.type === 'symbol') return typeof node.value === 'string' && node.value.length <= 40 && ['greek', 'chemical-element', 'si-unit', 'identifier'].indexOf(node.category) >= 0;
+      if (node.type === 'symbol') return typeof node.value === 'string' && node.value.length <= 40 && ['greek', 'chemical-element', 'chemical-formula', 'si-unit', 'identifier'].indexOf(node.category) >= 0;
       if (node.type === 'superscript' || node.type === 'subscript') return validNode(node.base, depth + 1) && validNode(node.script, depth + 1);
       if (node.type === 'group') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.children) && node.children.every(function (n) { return validNode(n, depth + 1); });
       if (node.type === 'fraction') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.numerator) && Array.isArray(node.denominator) && node.numerator.every(function (n) { return validNode(n, depth + 1); }) && node.denominator.every(function (n) { return validNode(n, depth + 1); });
