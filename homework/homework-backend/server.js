@@ -681,7 +681,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const a = await assignmentDoc(u.schoolId, req.params.assignmentId).get();
     if (!a.exists || !canReadAssignment(u, a.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
     const snap = await db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId).get();
-    res.json({ draft: snap.exists ? { ...snap.data(), id: snap.id } : null });
+    res.json({ draft: snap.exists ? { ...snap.data(), id: snap.id, answerContent: snap.data().answerContent || {} } : null });
   }));
 
   app.put('/homework/drafts/:assignmentId', requireUser, wrap(async (req, res) => {
@@ -690,6 +690,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     let answers = (req.body || {}).answers;
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answer draft is invalid or too large.');
     answers = cleanAnswers(answers);
+    const answerContent = cleanContentMap((req.body || {}).contentBlocks, answers);
     await assertOwnPhotos(u, req.params.assignmentId, photoIdsIn(answers), false);
     const aRef = assignmentDoc(u.schoolId, req.params.assignmentId);
     const dRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId);
@@ -708,7 +709,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const revision = currentRevision + 1;
       tx.set(dRef, {
         assignmentId: req.params.assignmentId, studentId: u.studentId, uid: u.uid,
-        assignmentRevision: Number(assignmentRevision) || 0, answers,
+        assignmentRevision: Number(assignmentRevision) || 0, answers, answerContent,
         revision, updatedAt: admin.firestore.FieldValue.serverTimestamp()
       });
       return revision;
@@ -743,6 +744,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (Object.keys(answers).length > LIMITS_MARKING.answerKeys || Object.keys(answers).some((k) => !QUESTION_INDEX.test(k))) throw bad('The answers are invalid or too large.');
     if (Object.values(answers).some((v) => typeof v === 'string' && v.length > LIMITS_MARKING.answerText)) throw bad('One of your answers is too long.');
     answers = cleanAnswers(answers);
+    const answerContent = cleanContentMap((req.body || {}).contentBlocks, answers);
     await assertOwnPhotos(u, assignmentId, photoIdsIn(answers), true);   // only photos that were fully uploaded and checked can be handed in
     const aRef = assignmentDoc(u.schoolId, assignmentId);
     // One accepted submission per student per assignment. The assignment ID is
@@ -781,7 +783,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const receivedAt = admin.firestore.FieldValue.serverTimestamp();
       tx.create(sRef, {
         assignmentId, submissionId, studentId: u.studentId, uid: u.uid, schoolId: u.schoolId,
-        assignmentRevision: Number(assignmentRevision) || 0, answers,
+        assignmentRevision: Number(assignmentRevision) || 0, answers, answerContent,
         status: 'submitted', late, receivedAt, receivedAtMs: now()
       });
       tx.create(indexRef, {
@@ -922,7 +924,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     res.json({ submission: {
       assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
       officialStudentId: student.officialStudentId || '', studentName: student.studentName || 'Student', className: student.className || '',
-      assignmentRevision: x.assignmentRevision, answers: x.answers || {},
+      assignmentRevision: x.assignmentRevision, answers: x.answers || {}, answerContent: x.answerContent || {},
+      feedbackContent: x.feedbackContent || null, questionFeedbackContent: x.questionFeedbackContent || {},
       marksByQuestion: x.marksByQuestion || {}, questionFeedback: x.questionFeedback || {}, shareModelAnswers: !!x.shareModelAnswers,
       score, totalMarks: totalPossible, percentage: score !== null && totalPossible > 0 ? round2(score / totalPossible * 100) : null,
       feedback: x.feedback || '', feedbackReleased: released,
