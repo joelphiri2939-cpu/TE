@@ -165,7 +165,7 @@
         tokens.push({ type: 'identifier', value: m[0] }); i += m[0].length;
       } else if ((m = rest.match(/^[α-ωΑ-Ω]/u))) {
         tokens.push({ type: 'symbol', value: m[0], category: 'greek' }); i += m[0].length;
-      } else if ((m = rest.match(/^(?:<->|->|<=|>=|!=|⇌|→|←|↔|≤|≥|≠|≈|±|×|÷|∑|∫|∂|∇)/))) {
+      } else if ((m = rest.match(/^(?:<->|->|<=|>=|!=|⇌|→|←|↔|≤|≥|≠|≈|±|×|·|÷|−|∑|∫|∂|∇)/))) {
         tokens.push({ type: 'operator', value: m[0] }); i += m[0].length;
       } else if ('()[]{}'.indexOf(rest.charAt(0)) >= 0) {
         var c = rest.charAt(0);
