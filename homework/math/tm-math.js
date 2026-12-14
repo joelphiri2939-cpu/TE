@@ -156,7 +156,7 @@
     while (i < source.length) {
       var rest = source.slice(i), m;
       if (/^\s/.test(rest)) { i++; continue; }
-      if ((m = rest.match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/))) {
+      if ((m = rest.match(/^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/))) {
         tokens.push({ type: 'number', value: m[0] }); i += m[0].length;
       } else if ((m = rest.match(/^[A-Za-zµμΩ]+(?:\d+)?/))) {
         tokens.push({ type: 'identifier', value: m[0] }); i += m[0].length;
@@ -174,6 +174,9 @@
       if (++count > 1200) throw new Error('This expression is too complex to store.');
     }
     var pairs = { '(': ')', '[': ']', '{': '}' }, pos = 0, nodes = 0;
+    var elements = new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' '));
+    var units = new Set(('m s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV').split(' '));
+    var greek = new Set(('alpha beta gamma delta theta lambda mu pi rho sigma phi omega Delta Sigma Omega').split(' '));
     function sequence(expected) {
       var children = [];
       while (pos < tokens.length) {
@@ -192,6 +195,10 @@
           if (slash > 0 && slash < inner.length - 1 && !inner.some(function (n) { return n.type === 'operator' && /^(?:\+|-|=|<|>|<=|>=)$/.test(n.value); })) {
             children.push({ type: 'fraction', numerator: inner.slice(0, slash), denominator: inner.slice(slash + 1), bracket: token.value });
           } else children.push({ type: 'group', bracket: token.value, children: inner });
+        } else if (token.type === 'identifier') {
+          var base = token.value.replace(/\d+$/, '');
+          var category = greek.has(token.value) ? 'greek' : elements.has(base) ? 'chemical-element' : units.has(token.value) ? 'si-unit' : 'identifier';
+          children.push({ type: 'symbol', value: token.value, category: category });
         } else children.push(token);
         if (++nodes > 1600) throw new Error('This expression is too complex to store.');
       }
@@ -199,12 +206,16 @@
       return children;
     }
     var children = sequence(null);
-    // Promote function calls to typed nodes while retaining their full argument tree.
+    // Promote function calls and powers/subscripts into typed AST nodes.
     var promoted = [];
     for (var j = 0; j < children.length; j++) {
       var current = children[j], next = children[j + 1];
       if (current.type === 'identifier' && (current.value === 'sqrt' || current.value === 'matrix') && next && next.type === 'group') {
         promoted.push({ type: 'function', name: current.value, argument: next.children, bracket: next.bracket }); j++;
+      } else if (current.type === 'operator' && (current.value === '^' || current.value === '_') && promoted.length && next) {
+        pos++;
+        var previous = promoted.pop();
+        promoted.push({ type: current.value === '^' ? 'superscript' : 'subscript', base: previous, script: next });
       } else promoted.push(current);
     }
     return { type: 'expression', version: 1, children: promoted };
@@ -225,7 +236,9 @@
     function validNode(node, depth) {
       if (!node || typeof node !== 'object' || depth > 40) return false;
       if (node.type === 'expression') return node.version === 1 && Array.isArray(node.children) && node.children.length <= 1600 && node.children.every(function (n) { return validNode(n, depth + 1); });
-      if (node.type === 'number' || node.type === 'identifier' || node.type === 'operator' || node.type === 'separator') return typeof node.value === 'string' && node.value.length <= 40;
+      if (node.type === 'number' || node.type === 'operator' || node.type === 'separator') return typeof node.value === 'string' && node.value.length <= 40;
+      if (node.type === 'symbol') return typeof node.value === 'string' && node.value.length <= 40 && ['greek', 'chemical-element', 'si-unit', 'identifier'].indexOf(node.category) >= 0;
+      if (node.type === 'superscript' || node.type === 'subscript') return validNode(node.base, depth + 1) && validNode(node.script, depth + 1);
       if (node.type === 'group') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.children) && node.children.every(function (n) { return validNode(n, depth + 1); });
       if (node.type === 'fraction') return ['(', '[', '{'].indexOf(node.bracket) >= 0 && Array.isArray(node.numerator) && Array.isArray(node.denominator) && node.numerator.every(function (n) { return validNode(n, depth + 1); }) && node.denominator.every(function (n) { return validNode(n, depth + 1); });
       if (node.type === 'function') return ['sqrt', 'matrix'].indexOf(node.name) >= 0 && Array.isArray(node.argument) && node.argument.every(function (n) { return validNode(n, depth + 1); });
