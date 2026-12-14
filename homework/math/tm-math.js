@@ -281,7 +281,7 @@
       if (panel.parentNode) panel.parentNode.removeChild(panel);
       doc.removeEventListener('keydown', onKey, true);
       if (options.onClose) options.onClose();
-      try { if (previous && previous.focus) previous.focus(); } catch (e) { /* ignore */ }
+      if (!accept) { try { if (previous && previous.focus) previous.focus(); } catch (e) { /* ignore */ } }
     }
     function onKey(event) { if (event.key === 'Escape' && panel.contains(doc.activeElement)) { event.stopPropagation(); finish(false); } }
     doc.addEventListener('keydown', onKey, true);
@@ -313,7 +313,7 @@
     var previewBox = el('div', { class: 'tmm-live', hidden: true });
     previewBox.appendChild(el('div', { class: 'tmm-live-label', text: 'Notation preview' }));
     var previewBody = el('div', { class: 'tmm-live-body' }); previewBox.appendChild(previewBody);
-    var add = el('button', { type: 'button', class: 'tmm-chip tmm-chip-main', 'aria-haspopup': 'dialog', text: '＋ Add notation' });
+    var add = el('button', { type: 'button', class: 'tmm-chip tmm-chip-main', 'aria-expanded': 'false', text: '＋ Add notation' });
     host.appendChild(el('div', { class: 'tmm-bar' }, [add])); host.appendChild(previewBox);
     function refresh() { var blocks = parse(textarea.value || ''), has = blocks.some(function (x) { return x.type === 'math'; }); previewBox.hidden = !has; if (has) renderInto(previewBody, textarea.value || ''); }
     var timer = null;
@@ -322,13 +322,16 @@
     add.addEventListener('click', function () {
       var value = textarea.value || '', start = textarea.selectionStart == null ? value.length : textarea.selectionStart, end = textarea.selectionEnd == null ? start : textarea.selectionEnd, target = null;
       parse(value).forEach(function (block) { if (block.type === 'math' && block.notation && start >= block.start && start <= block.end && end <= block.end) target = block; });
-      if (textarea.__tmmEditor && textarea.__tmmEditor.close) textarea.__tmmEditor.close();
-      textarea.__tmmEditor = openEditor({ mount: host, initial: target ? target.source : '', onClose: function () { textarea.__tmmEditor = null; }, onInsert: function (notation) {
+      if (textarea.__tmmEditor && textarea.__tmmEditor.close) { textarea.__tmmEditor.close(); return; }
+      var wasReadOnly = textarea.readOnly;
+      textarea.readOnly = true;
+      textarea.__tmmEditor = openEditor({ mount: host, initial: target ? target.source : '', onClose: function () { textarea.readOnly = wasReadOnly; textarea.__tmmEditor = null; add.setAttribute('aria-expanded', 'false'); }, onInsert: function (notation) {
         var wrapped = '⟦' + notation + '⟧', from = target ? target.start : start, to = target ? target.end : end;
         var output = value.slice(0, from) + wrapped + value.slice(to);
         setNativeValue(textarea, output);
         try { textarea.focus(); textarea.setSelectionRange(from + wrapped.length, from + wrapped.length); } catch (e) { /* ignore */ }
       }});
+      add.setAttribute('aria-expanded', 'true');
     });
     refresh();
     var cleanup = function () { if (textarea.__tmmEditor && textarea.__tmmEditor.close) textarea.__tmmEditor.close(); global.clearTimeout(timer); textarea.removeEventListener('input', schedule); textarea.removeEventListener('change', schedule); if (!options.mount && host.parentNode) host.parentNode.removeChild(host); else host.textContent = ''; textarea.__tmmEnhanced = null; textarea.__tmmRefresh = null; };
