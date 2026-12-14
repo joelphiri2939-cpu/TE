@@ -206,7 +206,8 @@
       payload = Object.assign({}, payload, {
         feedbackContent: makeContentDocument(payload.feedback || ''),
         questionFeedbackContent: Object.keys(payload.questionFeedback || {}).reduce(function (out, key) {
-          out[key] = makeContentDocument(payload.questionFeedback[key]); return out;
+          if (String(payload.questionFeedback[key] || '').trim()) out[key] = makeContentDocument(payload.questionFeedback[key]);
+          return out;
         }, {})
       });
       return state.server.saveTeacherMark(assignmentId, studentId, payload);
