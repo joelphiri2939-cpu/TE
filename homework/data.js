@@ -301,14 +301,13 @@
   function makeContentDocument(value) {
     value = String(value == null ? '' : value);
     if (global.TMMath && typeof global.TMMath.toStructured === 'function') return global.TMMath.toStructured(value);
-    const slash = String.fromCharCode(92), dollar = String.fromCharCode(36);
-    if (value.indexOf('⟦') >= 0 || value.indexOf(slash + '(') >= 0 || value.indexOf(slash + '[') >= 0 || value.indexOf(dollar) >= 0) throw makeError('not_ready', 'The notation engine must load before this assignment can be published. Refresh and try again.');
     return { schema: 'teachmate.rich-content', version: 1, blocks: [{ type: 'text', text: value }] };
   }
 
 
   // Turns a validated local draft into: the learner-safe record, the teacher key, and the files to store.
   function prepare(draft, blobs) {
+    if (!global.TMMath || typeof global.TMMath.toStructured !== 'function') throw makeError('not_ready', 'The notation engine is still loading. Wait a moment and publish again.');
     const view = Authoring().toLearnerView(draft);
     const key = Authoring().toTeacherKey(draft);
     const contentDocument = makeContentDocument;
