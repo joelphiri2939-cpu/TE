@@ -240,8 +240,10 @@
         useEffect(function () {
           const node = ref.current; if (!node) return;
           if (ready && global.TMMath) {
-            if (props.content && global.TMMath.renderStructured) global.TMMath.renderStructured(node, props.content);
-            else global.TMMath.renderInto(node, value);
+            try {
+              if (props.content && global.TMMath.renderStructured) global.TMMath.renderStructured(node, props.content);
+              else global.TMMath.renderInto(node, value);
+            } catch (error) { global.TMMath.renderInto(node, value); }
           } else node.textContent = value;
         }, [ready, value, props.content]);
         return React.createElement(props.tag || 'div', { ref: ref, className: 'tmm' + (props.className ? ' ' + props.className : '') });
