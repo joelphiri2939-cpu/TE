@@ -76,7 +76,7 @@
   function notationToTex(source) {
     source = String(source == null ? '' : source).trim();
     if (!source || source.length > LIMITS.source) throw new Error('Enter notation of up to 3,000 characters.');
-    if ((source.match(/[([{]/g) || []).length > 80) throw new Error('This expression has too many nested brackets.');
+    if ((source.match(/[([{]/g) || []).length > 40) throw new Error('This expression has too many nested brackets.');
     if (/^[*/=<>]|[=<>*/]$/.test(source) || /[+-]$/.test(source) && !/^[A-Z][a-z]?\d*[+-]$/.test(source) && !/^[A-Z][A-Za-z0-9_]*\^\{?\d*[+-]\}?$/.test(source)) throw new Error('This expression ends with an incomplete operator.');
     var bs = String.fromCharCode(92);
     var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',epsilon:'epsilon',zeta:'zeta',eta:'eta',theta:'theta',iota:'iota',kappa:'kappa',lambda:'lambda',mu:'mu',nu:'nu',xi:'xi',omicron:'omicron',pi:'pi',rho:'rho',sigma:'sigma',tau:'tau',upsilon:'upsilon',phi:'phi',chi:'chi',psi:'psi',omega:'omega',Gamma:'Gamma',Delta:'Delta',Theta:'Theta',Lambda:'Lambda',Xi:'Xi',Pi:'Pi',Sigma:'Sigma',Upsilon:'Upsilon',Phi:'Phi',Psi:'Psi',Omega:'Omega'};
@@ -92,9 +92,10 @@
     function additive(s){var stack=[];for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&(ch==='+'||ch==='='||(ch==='-'&&k>0&&!/[eE]/.test(s.charAt(k-1)))))return true;}return false;}
     function numberTex(value){var match=value.match(/^([0-9]+(?:[.,][0-9]*)?|[.,][0-9]+)[eE]([+-]?[0-9]+)$/);if(match)return match[1].replace(',','{,}')+bs+'times 10^{'+match[2]+'}';return value.replace(',','{,}');}
     function formula(w){var re=/([A-Z][a-z]?)(\d*)/g,m,out='',pos=0;while((m=re.exec(w))){if(m.index!==pos||!elements[m[1]])return null;out+=bs+'mathrm{'+m[1]+'}'+(m[2]?'_{'+m[2]+'}':'');pos=re.lastIndex;}return pos===w.length&&pos?out:null;}
-    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i),inner=s.slice(i+1,end).trim();return{tex:/^[0-9]+[+-]$/.test(inner)?inner:render(inner),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:numberTex(num[0]),end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµμΩ]+\d*/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
+    function atom(s,i,depth){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i),inner=s.slice(i+1,end).trim();return{tex:/^[0-9]+[+-]$/.test(inner)?inner:render(inner,depth+1),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:numberTex(num[0]),end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµμΩ]+\d*/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
     function splitTop(s,separator){var parts=[],stack=[],start=0;for(var z=0;z<s.length;z++){var ch=s.charAt(z);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch===separator){parts.push(s.slice(start,z));start=z+1;}}parts.push(s.slice(start));return parts;}
-    function render(s){
+    function render(s,depth){
+      depth = depth || 0; if (depth > 40) throw new Error('This expression is nested too deeply.');
       var out='',i=0,prior=false,previousChemical=false;
       while(i<s.length){
         var ch=s.charAt(i);
@@ -103,11 +104,11 @@
           var end=closeAt(s,i),inner=s.slice(i+1,end),slash=slashAt(inner);
           if(!inner.trim())throw new Error('Empty brackets are not a complete expression.');
           if(prior&&!previousChemical)out+=bs+'cdot ';
-          if(slash>=0&&!additive(inner)){var num=inner.slice(0,slash).trim(),den=inner.slice(slash+1).trim();if(!num||!den)throw new Error('A fraction needs a numerator and denominator.');out+=bs+'frac{'+render(num)+'}{'+render(den)+'}';}
-          else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\}';out+=left+render(inner)+right;}
+          if(slash>=0&&!additive(inner)){var num=inner.slice(0,slash).trim(),den=inner.slice(slash+1).trim();if(!num||!den)throw new Error('A fraction needs a numerator and denominator.');out+=bs+'frac{'+render(num,depth+1)+'}{'+render(den,depth+1)+'}';}
+          else{var left=ch==='('?bs+'left(':ch==='['?bs+'left[':bs+'left\\{',right=ch==='('?bs+'right)':ch==='['?bs+'right]':bs+'right\\}';out+=left+render(inner,depth+1)+right;}
           i=end+1;var trailing=s.slice(i).match(/^\d+/);if(trailing){out+='_{'+trailing[0]+'}';i+=trailing[0].length;}prior=true;continue;
         }
-        if(ch==='^'||ch==='_'){var a=atom(s,i+1);if(ch==='^'&&/^[0-9]+$/.test(a.tex)&&s.charAt(a.end)==='-'&&a.end===s.length-1){a.tex+='-';a.end++;}out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
+        if(ch==='^'||ch==='_'){var a=atom(s,i+1,depth);if(ch==='^'&&/^[0-9]+$/.test(a.tex)&&s.charAt(a.end)==='-'&&a.end===s.length-1){a.tex+='-';a.end++;}out+=ch+'{'+a.tex+'}';i=a.end;prior=true;continue;}
         if(s.slice(i,i+3)==='<->'){out+=bs+'leftrightarrow ';i+=3;prior=false;continue;}
         if(s.slice(i,i+2)==='->'){out+=bs+'rightarrow ';i+=2;prior=false;continue;}
         if(s.slice(i,i+2)==='<='){out+=bs+'leq ';i+=2;prior=false;continue;}
@@ -124,12 +125,12 @@
             var matrixCells=matrixRows.map(function(row){row=row.trim();if(/^[([{]/.test(row)){var rowEnd=closeAt(row,0);if(rowEnd===row.length-1)row=row.slice(1,-1);}return splitTop(row,',');});
             var matrixWidth=matrixCells[0].length;
             if(!matrixWidth||matrixCells.some(function(row){return row.length!==matrixWidth||row.some(function(cell){return !cell.trim();});}))throw new Error('A matrix needs the same number of values in every row.');
-            out+=bs+'begin{bmatrix}'+matrixCells.map(function(row){return row.map(function(cell){return render(cell.trim());}).join(' & ');}).join(bs+bs+' ')+bs+'end{bmatrix}';
+            out+=bs+'begin{bmatrix}'+matrixCells.map(function(row){return row.map(function(cell){return render(cell.trim(),depth+1);}).join(' & ');}).join(bs+bs+' ')+bs+'end{bmatrix}';
             i=matrixEnd+1;prior=true;previousChemical=false;continue;
           }
           if(word==='sqrt'&&/[([{]/.test(s.charAt(i+word.length))){
             var rootStart=i+word.length,rootEnd=closeAt(s,rootStart);
-            out+=bs+'sqrt{'+render(s.slice(rootStart+1,rootEnd))+'}';
+            out+=bs+'sqrt{'+render(s.slice(rootStart+1,rootEnd),depth+1)+'}';
             i=rootEnd+1;prior=true;previousChemical=false;continue;
           }
           if(prior&&isUnit(word))out+='\\,';
@@ -146,7 +147,7 @@
       }
       return out;
     }
-    return render(source);
+    return render(source, 0);
   }
 
   /* ───────────────────────── 1b. versioned structured content ───────── */
@@ -185,7 +186,8 @@
     var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
     function isChemicalFormula(value) { var re = /([A-Z][a-z]?)(\d*)/g, match, at = 0; while ((match = re.exec(value))) { if (match.index !== at || !elements.has(match[1])) return false; at = re.lastIndex; } return at === value.length && at > 0; }
     function isUnitSymbol(value) { if (units.has(value)) return true; return prefixes.some(function (prefix) { return value.indexOf(prefix) === 0 && units.has(value.slice(prefix.length)); }); }
-    function sequence(expected) {
+    function sequence(expected, depth) {
+      depth = depth || 0; if (depth > 40) throw new Error('This expression is nested too deeply.');
       var children = [];
       while (pos < tokens.length) {
         var token = tokens[pos++];
@@ -194,7 +196,7 @@
           return children;
         }
         if (token.type === 'open') {
-          var inner = sequence(pairs[token.value]);
+          var inner = sequence(pairs[token.value], depth + 1);
           var slash = -1;
           for (var k = 0; k < inner.length; k++) if (inner[k].type === 'operator' && inner[k].value === '/') {
             if (slash >= 0) { slash = -2; break; }
@@ -214,7 +216,7 @@
       if (expected) throw new Error('A closing bracket is missing.');
       return children;
     }
-    var children = sequence(null);
+    var children = sequence(null, 0);
     // Promote function calls and powers/subscripts into typed AST nodes.
     var promoted = [];
     for (var j = 0; j < children.length; j++) {
