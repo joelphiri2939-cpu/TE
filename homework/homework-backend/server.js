@@ -128,7 +128,7 @@ function cleanContentDocument(value) {
       return { type: node.type, value: node.value };
     }
     if (node.type === 'symbol') {
-      if (typeof node.value !== 'string' || node.value.length > 40 || !['greek', 'chemical-element', 'si-unit', 'identifier'].includes(node.category)) throw bad('A notation symbol is invalid.');
+      if (typeof node.value !== 'string' || node.value.length > 40 || !['greek', 'chemical-element', 'chemical-formula', 'si-unit', 'identifier'].includes(node.category)) throw bad('A notation symbol is invalid.');
       return { type: 'symbol', value: node.value, category: node.category };
     }
     if (node.type === 'group') {
