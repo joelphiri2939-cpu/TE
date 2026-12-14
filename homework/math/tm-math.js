@@ -79,7 +79,8 @@
     if ((source.match(/[([{]/g) || []).length > 80) throw new Error('This expression has too many nested brackets.');
     if (/^[*/=<>]|[=<>*/]$/.test(source) || /[+-]$/.test(source) && !/^[A-Z][a-z]?\d*[+-]$/.test(source) && !/^[A-Z][A-Za-z0-9_]*\^\{?\d*[+-]\}?$/.test(source)) throw new Error('This expression ends with an incomplete operator.');
     var bs = String.fromCharCode(92);
-    var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',theta:'theta',lambda:'lambda',mu:'mu',pi:'pi',rho:'rho',sigma:'sigma',phi:'phi',omega:'omega',Delta:'Delta',Sigma:'Sigma',Omega:'Omega'};
+    var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',epsilon:'epsilon',zeta:'zeta',eta:'eta',theta:'theta',iota:'iota',kappa:'kappa',lambda:'lambda',mu:'mu',nu:'nu',xi:'xi',omicron:'omicron',pi:'pi',rho:'rho',sigma:'sigma',tau:'tau',upsilon:'upsilon',phi:'phi',chi:'chi',psi:'psi',omega:'omega',Gamma:'Gamma',Delta:'Delta',Theta:'Theta',Lambda:'Lambda',Xi:'Xi',Pi:'Pi',Sigma:'Sigma',Upsilon:'Upsilon',Phi:'Phi',Psi:'Psi',Omega:'Omega'};
+    var greekGlyphs = {'α':'alpha','β':'beta','γ':'gamma','δ':'delta','ε':'epsilon','ζ':'zeta','η':'eta','θ':'theta','ι':'iota','κ':'kappa','λ':'lambda','μ':'mu','ν':'nu','ξ':'xi','ο':'omicron','π':'pi','ρ':'rho','σ':'sigma','τ':'tau','υ':'upsilon','φ':'phi','χ':'chi','ψ':'psi','ω':'omega','Γ':'Gamma','Δ':'Delta','Θ':'Theta','Λ':'Lambda','Ξ':'Xi','Π':'Pi','Σ':'Sigma','Υ':'Upsilon','Φ':'Phi','Ψ':'Psi','Ω':'Omega'};
     var unitList = 'm s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV';
     var units = Object.create(null); unitList.split(/\s+/).forEach(function(x){units[x]=true;});
     var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
@@ -137,6 +138,8 @@
         }
         if(previousChemical&&(ch==='+'||ch==='-')&&(i===s.length-1||/[)\]},;]/.test(s.charAt(i+1)))){out+='^{'+ch+'}';i++;prior=true;continue;}
         var ops={'+':' + ','-':' - ','*':bs+'times ','×':bs+'times ','·':bs+'cdot ','/':' / ','÷':bs+'div ','=':' = ','<':' < ','>':' > ','≤':bs+'leq ','≥':bs+'geq ','≠':bs+'ne ','≈':bs+'approx ','±':bs+'pm ','∞':bs+'infty ','∑':bs+'sum ','∫':bs+'int ','∂':bs+'partial ','∇':bs+'nabla ','→':bs+'rightarrow ','←':bs+'leftarrow ','↔':bs+'leftrightarrow ','⇌':bs+'rightleftharpoons ','°':'^{'+bs+'circ}','%':bs+'%','π':bs+'pi ','&':bs+'&','|':bs+'mid '};
+        if(greekGlyphs[ch]){out+=bs+greekGlyphs[ch]+' ';i++;prior=true;previousChemical=false;continue;}
+        if(ch==='−'){out+=' - ';i++;prior=false;previousChemical=false;continue;}
         if(ops[ch]){out+=ops[ch];i++;prior=false;previousChemical=false;continue;}
         if(ch===','){out+=',';i++;prior=false;previousChemical=false;continue;}if(ch===';'){out+='\\;';i++;prior=false;previousChemical=false;continue;}if(ch==='.'){out+='.';i++;prior=false;previousChemical=false;continue;}if(ch==="'"){out+='^{'+bs+'prime}';i++;prior=true;continue;}
         throw new Error('Unsupported notation symbol: '+ch);
@@ -160,6 +163,8 @@
         tokens.push({ type: 'number', value: m[0] }); i += m[0].length;
       } else if ((m = rest.match(/^[A-Za-zµμΩ]+(?:\d+)?/))) {
         tokens.push({ type: 'identifier', value: m[0] }); i += m[0].length;
+      } else if ((m = rest.match(/^[α-ωΑ-Ω]/u))) {
+        tokens.push({ type: 'symbol', value: m[0], category: 'greek' }); i += m[0].length;
       } else if ((m = rest.match(/^(?:<->|->|<=|>=|!=|⇌|→|←|↔|≤|≥|≠|≈|±|×|÷|∑|∫|∂|∇)/))) {
         tokens.push({ type: 'operator', value: m[0] }); i += m[0].length;
       } else if ('()[]{}'.indexOf(rest.charAt(0)) >= 0) {
@@ -176,7 +181,7 @@
     var pairs = { '(': ')', '[': ']', '{': '}' }, pos = 0, nodes = 0;
     var elements = new Set(('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(' '));
     var units = new Set(('m s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV').split(' '));
-    var greek = new Set(('alpha beta gamma delta theta lambda mu pi rho sigma phi omega Delta Sigma Omega').split(' '));
+    var greek = new Set(('alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega').split(' '));
     var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
     function isChemicalFormula(value) { var re = /([A-Z][a-z]?)(\d*)/g, match, at = 0; while ((match = re.exec(value))) { if (match.index !== at || !elements.has(match[1])) return false; at = re.lastIndex; } return at === value.length && at > 0; }
     function isUnitSymbol(value) { if (units.has(value)) return true; return prefixes.some(function (prefix) { return value.indexOf(prefix) === 0 && units.has(value.slice(prefix.length)); }); }
@@ -198,6 +203,7 @@
           if (slash > 0 && slash < inner.length - 1 && !inner.some(function (n) { return n.type === 'operator' && /^(?:\+|-|=|<|>|<=|>=)$/.test(n.value); })) {
             children.push({ type: 'fraction', numerator: inner.slice(0, slash), denominator: inner.slice(slash + 1), bracket: token.value });
           } else children.push({ type: 'group', bracket: token.value, children: inner });
+        } else if (token.type === 'symbol') { children.push(token);
         } else if (token.type === 'identifier') {
           var base = token.value.replace(/\d+$/, '');
           var category = greek.has(token.value) ? 'greek' : isChemicalFormula(token.value) ? 'chemical-formula' : elements.has(base) ? 'chemical-element' : isUnitSymbol(token.value) ? 'si-unit' : 'identifier';
