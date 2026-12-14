@@ -239,8 +239,11 @@
         const ready = useMathReady(), ref = React.useRef(null), value = props.text == null ? '' : String(props.text);
         useEffect(function () {
           const node = ref.current; if (!node) return;
-          if (ready && global.TMMath) global.TMMath.renderInto(node, value); else node.textContent = value;
-        }, [ready, value]);
+          if (ready && global.TMMath) {
+            if (props.content && global.TMMath.renderStructured) global.TMMath.renderStructured(node, props.content);
+            else global.TMMath.renderInto(node, value);
+          } else node.textContent = value;
+        }, [ready, value, props.content]);
         return React.createElement(props.tag || 'div', { ref: ref, className: 'tmm' + (props.className ? ' ' + props.className : '') });
       }
       function MathField(props) {
@@ -459,14 +462,14 @@
               const shown = readableAnswer(q, detail.answers ? detail.answers[key] : undefined);
               return html`<article className=${'tmh-q' + (errors[key] ? ' has-error' : '')} key=${key}>
                 <div className="tmh-q-head"><span className="tmh-q-no">Q${index + 1}</span><span className="tmh-q-type">${q && q.type ? String(q.type).replace(/_/g, ' ') : 'question'}</span><span className="tmh-q-max">${max} ${max === 1 ? 'mark' : 'marks'}</span></div>
-                <${MathText} tag="div" className="tmh-q-prompt" text=${q ? (q.prompt || q.text || q.question || q.title || '') : ''}/>
+                <${MathText} tag="div" className="tmh-q-prompt" text=${q ? (q.prompt || q.text || q.question || q.title || '') : ''} content=${q && q.promptContent}/>
                 <div className="tmh-q-label">Student answer</div>
                 ${q && q.paperRef ? html`<div className="tmh-field-hint">Past paper question ${q.paperRef}</div>` : null}
-                ${shown ? html`<${MathText} tag="div" className="tmh-answer-value" text=${shown}/>` : (photoIdsOf(detail.answers && detail.answers[key]).length ? null : html`<div className="tmh-answer-value is-empty">No answer supplied</div>`)}
+                ${shown ? html`<${MathText} tag="div" className="tmh-answer-value" text=${shown} content=${detail.answerContent && detail.answerContent[key]}/>` : (photoIdsOf(detail.answers && detail.answers[key]).length ? null : html`<div className="tmh-answer-value is-empty">No answer supplied</div>`)}
                 ${photoIdsOf(detail.answers && detail.answers[key]).length ? html`<${HandwrittenWork} assignmentId=${detail.assignmentId || props.assignmentId} studentId=${detail.studentId || props.studentId} ids=${photoIdsOf(detail.answers[key])}/>` : null}
                 ${g.expectedAnswer || g.rubric ? html`<details className="tmh-q-guide"><summary>Marking guide (only you can see this)</summary>
-                  ${g.expectedAnswer ? html`<div><strong>Expected answer:</strong> <${MathText} tag="div" text=${g.expectedAnswer}/></div>` : null}
-                  ${g.rubric ? html`<div><strong>Rubric:</strong> <${MathText} tag="div" text=${g.rubric}/></div>` : null}</details>` : null}
+                  ${g.expectedAnswer ? html`<div><strong>Expected answer:</strong> <${MathText} tag="div" text=${g.expectedAnswer} content=${g.expectedAnswerContent}/></div>` : null}
+                  ${g.rubric ? html`<div><strong>Rubric:</strong> <${MathText} tag="div" text=${g.rubric} content=${g.rubricContent}/></div>` : null}</details>` : null}
                 <div className="tmh-q-grade">
                   <div><label className="tmh-mark-label" for=${'tmh-m-' + key}>Marks (0–${max})</label>
                     <input id=${'tmh-m-' + key} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[key] ? 'true' : 'false'} value=${marks[key] == null ? '' : marks[key]}
