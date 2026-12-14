@@ -190,7 +190,8 @@
       if (!assignmentId || !studentId || !state.server || typeof state.server.getTeacherSubmission !== 'function') {
         throw makeError('invalid', 'The assignment and student are required.');
       }
-      return state.server.getTeacherSubmission(assignmentId, studentId).then(function (detail) {
+      return state.server.getTeacherSubmission(assignmentId, studentId).then(function (response) {
+        const detail = response && response.submission ? response.submission : response;
         if (!detail) return detail;
         detail.answerContent = detail.answerContent || {};
         Object.keys(detail.answers || {}).forEach(function (key) {
