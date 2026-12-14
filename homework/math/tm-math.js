@@ -51,8 +51,7 @@
 
   /**
    * Splits `text` into text and math blocks.
-   * Explicit delimiters first ($$..$$, \[..\], $..$, \(..\)); afterwards the remaining plain text is scanned
-   * for undelimited LaTeX working. `\$` is a literal dollar sign.
+   * Explicit delimiters first ($$..$$, \[..\], $..$, \(..\)); and undelimited plain text is never scanned for equations. `\$` is a literal dollar sign.
    */
   function parse(text) {
     text = text == null ? '' : String(text);
@@ -82,17 +81,7 @@
       i = to + close.length; textStart = i;
     }
     pushText(textStart, n);
-    // second pass: undelimited LaTeX inside the plain pieces
-    var out = [];
-    blocks.forEach(function (b) {
-      if (b.type !== 'text') { out.push(b); return; }
-      detect(b.value).forEach(function (piece) {
-        var shifted = { type: piece.type, start: b.start + piece.start, end: b.start + piece.end };
-        if (piece.type === 'text') shifted.value = piece.value; else { shifted.source = piece.source; shifted.display = piece.display; shifted.explicit = false; }
-        out.push(shifted);
-      });
-    });
-    return mergeText(out);
+    return mergeText(blocks);
   }
 
   function findClose(text, from, close) {
