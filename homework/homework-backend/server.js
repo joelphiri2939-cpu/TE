@@ -22,6 +22,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const { isDeepStrictEqual } = require('util');
 const Notation = require('../math/tm-math.js');
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
@@ -162,7 +163,7 @@ function cleanContentDocument(value) {
       let expected;
       try { expected = Notation.toStructured('⟦' + block.source + '⟧').blocks[0].ast; }
       catch (_) { throw bad('A notation source expression is invalid.'); }
-      if (JSON.stringify(out.ast) !== JSON.stringify(expected)) throw bad('The structured notation tree does not match its source expression.');
+      if (!isDeepStrictEqual(out.ast, expected)) throw bad('The structured notation tree does not match its source expression.');
     }
     return out;
   });
