@@ -128,14 +128,24 @@
       }).then(function (loaded) {
         if (destroyed) { loaded.destroy(); return; }
         pdf = loaded; status.remove();
-        return loaded.getPage(1).then(function (first) {
-          var vp = first.getViewport({ scale: 1 });
-          for (var n = 1; n <= loaded.numPages; n++) {
-            var holder = el('div', { class: 'tmp-pagebox', 'data-page': String(n) });
-            var canvas = el('canvas', { class: 'tmp-canvas', 'aria-label': 'Page ' + n + ' of ' + loaded.numPages });
-            holder.appendChild(canvas); stage.appendChild(holder);
-            pages.push({ n: n, holder: holder, canvas: canvas, ratio: vp.height / vp.width, rendered: 0, busy: false });
-          }
+        if (loaded.numPages > 300) {
+          loaded.destroy();
+          throw new Error('This PDF has more than 300 pages. Ask your teacher to upload only the required paper.');
+        }
+        var prepared = Promise.resolve();
+        for (let pageNumber = 1; pageNumber <= loaded.numPages; pageNumber++) {
+          prepared = prepared.then(function () {
+            return loaded.getPage(pageNumber).then(function (page) {
+              var viewport = page.getViewport({ scale: 1 });
+              var holder = el('div', { class: 'tmp-pagebox', 'data-page': String(pageNumber) });
+              var canvas = el('canvas', { class: 'tmp-canvas', 'aria-label': 'Page ' + pageNumber + ' of ' + loaded.numPages });
+              holder.appendChild(canvas); stage.appendChild(holder);
+              pages.push({ n: pageNumber, holder: holder, canvas: canvas, ratio: viewport.height / viewport.width, rendered: 0, busy: false });
+              if (page.cleanup) page.cleanup();
+            });
+          });
+        }
+        return prepared.then(function () {
           pageLabel.textContent = '1 / ' + loaded.numPages;
           observer = new global.IntersectionObserver(onVisible, { root: scroller, rootMargin: '900px 0px' });
           pages.forEach(function (p) { observer.observe(p.holder); });
