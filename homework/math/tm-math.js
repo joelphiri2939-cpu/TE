@@ -244,10 +244,10 @@
     if (!doc) return Promise.reject(new Error('no document'));
     katexState.promise = new Promise(function (resolve, reject) {
       var link = doc.createElement('link');
-      link.rel = 'stylesheet'; link.href = baseUrl + 'vendor/katex.min.css';
+      link.rel = 'stylesheet'; link.href = baseUrl + 'Vendor/katex.min.css';
       doc.head.appendChild(link);
       var s = doc.createElement('script');
-      s.src = baseUrl + 'vendor/katex.min.js'; s.async = true;
+      s.src = baseUrl + 'Vendor/katex.min.js'; s.async = true;
       s.onload = function () { global.katex ? resolve(global.katex) : reject(new Error('KaTeX missing')); };
       s.onerror = function () { katexState.promise = null; reject(new Error('KaTeX could not be loaded')); };
       doc.head.appendChild(s);

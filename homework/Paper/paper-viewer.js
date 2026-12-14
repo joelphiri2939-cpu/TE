@@ -26,10 +26,10 @@
     if (pdfPromise) return pdfPromise;
     pdfPromise = new Promise(function (resolve, reject) {
       var s = doc.createElement('script');
-      s.src = base + 'vendor/pdf.min.js'; s.async = true;
+      s.src = base + 'Vendor/pdf.min.js'; s.async = true;
       s.onload = function () {
         if (!global.pdfjsLib) { reject(new Error('PDF viewer missing')); return; }
-        global.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'vendor/pdf.worker.min.js';
+        global.pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'Vendor/pdf.worker.min.js';
         resolve(global.pdfjsLib);
       };
       s.onerror = function () { pdfPromise = null; reject(new Error('The PDF viewer could not be loaded.')); };
