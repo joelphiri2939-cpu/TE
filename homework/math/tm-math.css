@@ -15,13 +15,8 @@
 .tmm-live-label { font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; opacity: .7; margin-bottom: 4px; }
 .tmm-live-body { color: inherit; }
 
-.tmm-back { position: fixed; inset: 0; z-index: 100000; display: flex; align-items: flex-end; justify-content: center; background: rgba(15, 20, 35, .55); }
-.tmm-dialog { box-sizing: border-box; width: min(100%, 620px); max-height: 90vh; overflow: auto; background: #fff; color: #191a23; border-radius: 22px 22px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-@media (min-width: 720px) { .tmm-back { align-items: center; } .tmm-dialog { border-radius: 22px; } }
-.tmm-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-.tmm-title { font-size: 18px; }
-.tmm-close { width: 40px; height: 40px; border: 0; border-radius: 12px; background: #f1f2f6; font-size: 24px; line-height: 1; cursor: pointer; }
-.tmm-label { display: block; margin: 12px 0 6px; font-size: 13px; font-weight: 800; }
+.tmm-editor-panel { box-sizing: border-box; width: 100%; margin-top: 10px; padding: 12px; border: 1px solid rgba(100, 110, 140, .4); border-radius: 14px; background: #fff; color: #191a23; box-shadow: 0 4px 16px rgba(20, 30, 60, .08); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.tmm-label { display: block; margin: 0 0 6px; font-size: 13px; font-weight: 800; }
 .tmm-source { box-sizing: border-box; width: 100%; min-height: 76px; padding: 12px; border: 1px solid #c9cfe3; border-radius: 12px; font: 16px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; color: #191a23; background: #fff; resize: vertical; }
 .tmm-source:focus { outline: 2px solid #2f6bff; outline-offset: 1px; }
 .tmm-preview-box { min-height: 62px; display: grid; place-items: center; margin-top: 12px; padding: 12px; border-radius: 14px; background: #f6f8ff; border: 1px solid #d7def3; overflow-x: auto; font-size: 1.2em; }
@@ -33,8 +28,7 @@
 .tmm-btn-primary { background: #b9ff66; }
 .tmm-btn:disabled { opacity: .45; cursor: not-allowed; }
 @media (prefers-color-scheme: dark) {
-  .tmm-dialog { background: #1c1f2b; color: #eef0f7; }
+  .tmm-editor-panel { background: #1c1f2b; color: #eef0f7; }
   .tmm-source, .tmm-btn { background: #262a39; color: #eef0f7; border-color: #3a4054; }
   .tmm-preview-box { background: #20253a; border-color: #36405e; }
-  .tmm-close { background: #2a2f42; color: inherit; }
 }
