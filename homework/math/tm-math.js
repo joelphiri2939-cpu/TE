@@ -77,12 +77,12 @@
     source = String(source == null ? '' : source).trim();
     if (!source || source.length > LIMITS.source) throw new Error('Enter notation of up to 3,000 characters.');
     if ((source.match(/[([{]/g) || []).length > 80) throw new Error('This expression has too many nested brackets.');
-    if (/^[*/=<>]|[=<>*/]$/.test(source) || /[+-]$/.test(source) && !/^[A-Z][a-z]?\d*[+-]$/.test(source)) throw new Error('This expression ends with an incomplete operator.');
+    if (/^[*/=<>]|[=<>*/]$/.test(source) || /[+-]$/.test(source) && !/^[A-Z][a-z]?\d*[+-]$/.test(source) && !/^[A-Z][A-Za-z0-9_]*\^\{?\d*[+-]\}?$/.test(source)) throw new Error('This expression ends with an incomplete operator.');
     var bs = String.fromCharCode(92);
     var greek = {alpha:'alpha',beta:'beta',gamma:'gamma',delta:'delta',theta:'theta',lambda:'lambda',mu:'mu',pi:'pi',rho:'rho',sigma:'sigma',phi:'phi',omega:'omega',Delta:'Delta',Sigma:'Sigma',Omega:'Omega'};
     var unitList = 'm s kg g A K mol cd Hz rad sr N Pa J W C V F ohm Ω S Wb T H lm lx Bq Gy Sv kat L l min h d eV';
     var units = Object.create(null); unitList.split(/\s+/).forEach(function(x){units[x]=true;});
-    var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','u','n','p','f','a','z','y','r','q'];
+    var prefixes = ['da','Q','R','Y','Z','E','P','T','G','M','k','h','d','c','m','µ','μ','u','n','p','f','a','z','y','r','q'];
     var elements = Object.create(null);
     ('H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg Cn Nh Fl Mc Lv Ts Og').split(/\s+/).forEach(function(x){elements[x]=true;});
     function isUnit(w){if(units[w])return true;for(var j=0;j<prefixes.length;j++){var p=prefixes[j];if(w.indexOf(p)===0&&units[w.slice(p.length)])return true;}return false;}
