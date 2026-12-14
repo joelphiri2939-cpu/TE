@@ -30,6 +30,43 @@ const TYPES = {
   'diagram-package': /^application\/json$/,
   attachment: /^(image\/(png|jpeg|webp|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/msword)$/
 };
+
+const EXTENSIONS = {
+  'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/webp': ['.webp'], 'image/gif': ['.gif'],
+  'application/pdf': ['.pdf'], 'application/json': ['.json'],
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'],
+  'application/msword': ['.doc']
+};
+function safeUploadName(value) {
+  const name = String(value || '').trim().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180);
+  if (!name || name === '.' || name === '..') throw bad('A valid file name is required.');
+  return name;
+}
+function extensionMatches(name, contentType) {
+  const ext = name.toLowerCase().match(/\.[a-z0-9]{1,10}$/);
+  return !!(ext && (EXTENSIONS[contentType] || []).includes(ext[0]));
+}
+function fileSignatureMatches(contentType, prefix) {
+  const b = Buffer.from(prefix || []);
+  const ascii = b.toString('latin1');
+  if (contentType === 'application/pdf') return ascii.slice(0, 1024).includes('%PDF-');
+  if (contentType === 'image/png') return b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  if (contentType === 'image/jpeg') return b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+  if (contentType === 'image/webp') return ascii.slice(0, 4) === 'RIFF' && ascii.slice(8, 12) === 'WEBP';
+  if (contentType === 'image/gif') return ascii.slice(0, 6) === 'GIF87a' || ascii.slice(0, 6) === 'GIF89a';
+  if (contentType === 'application/json') {
+    const text = b.toString('utf8').replace(/^\uFEFF/, '').trim();
+    return text.charAt(0) === '{' || text.charAt(0) === '[';
+  }
+  if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
+    return b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
+  }
+  if (contentType === 'application/msword') {
+    return b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0xd0,0xcf,0x11,0xe0,0xa1,0xb1,0x1a,0xe1]));
+  }
+  return false;
+}
+
 const ID = /^[A-Za-z0-9_-]{6,100}$/;
 const SHA = /^[a-f0-9]{64}$/;
 const LIVE = ['published', 'closed', 'archived'];
@@ -1083,7 +1120,10 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (!Number.isInteger(r.size) || r.size < 1 || r.size > (r.kind === 'diagram-package' ? LIMITS.packageJson : LIMITS.file)) throw bad('A file is empty or too large.');
       if (typeof r.sha256 !== 'string' || !SHA.test(r.sha256)) throw bad('A file checksum is missing.');
       total += r.size;
-      manifest[r.id] = { kind: r.kind, name: String(r.name || '').slice(0, 180), contentType: r.contentType, size: r.size, sha256: r.sha256, key: keyFor(u.schoolId, assignmentId, publishId, r.id) };
+      const contentType = String(r.contentType).toLowerCase();
+      const name = safeUploadName(r.name);
+      if (!extensionMatches(name, contentType)) throw bad('The file extension does not match its declared file type.');
+      manifest[r.id] = { kind: r.kind, name, contentType, size: r.size, sha256: r.sha256, key: keyFor(u.schoolId, assignmentId, publishId, r.id) };
     }
     if (total > LIMITS.total + LIMITS.count * LIMITS.packageJson) throw bad('The files are too large in total.');
 
@@ -1124,7 +1164,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (!head) { failures.push({ id, reason: 'missing' }); continue; }
       if (head.size !== m.size) { failures.push({ id, reason: 'size' }); continue; }
       if (head.contentType && head.contentType !== m.contentType) { failures.push({ id, reason: 'type' }); continue; }
-      if ((await storage.sha256(m.key)) !== m.sha256) failures.push({ id, reason: 'checksum' });
+      if ((await storage.sha256(m.key)) !== m.sha256) { failures.push({ id, reason: 'checksum' }); continue; }
+      if (typeof storage.prefix !== 'function' || !fileSignatureMatches(m.contentType, await storage.prefix(m.key, 1024))) failures.push({ id, reason: 'signature' });
     }
     if (failures.length) {
       await storage.remove(failures.map((f) => rec.resources[f.id].key)); // never leave a bad object behind
@@ -1385,6 +1426,12 @@ function createR2Storage(env) {
     async head(key) {
       try { const r = await client.send(new HeadObjectCommand({ Bucket, Key: key })); return { size: r.ContentLength, contentType: r.ContentType }; }
       catch (e) { if (e.name === 'NotFound' || (e.$metadata && e.$metadata.httpStatusCode === 404)) return null; throw e; }
+    },
+    async prefix(key, length = 1024) {
+      const r = await client.send(new GetObjectCommand({ Bucket, Key: key, Range: 'bytes=0-' + (Math.max(1, Math.min(1024, length)) - 1) }));
+      const chunks = [];
+      for await (const chunk of r.Body) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks).subarray(0, 1024);
     },
     async sha256(key) {
       const crypto = require('crypto');
