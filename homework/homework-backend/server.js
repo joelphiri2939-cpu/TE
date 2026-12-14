@@ -110,6 +110,70 @@ function cleanAnswers(answers) {
 }
 const photoIdsIn = (answers) => Array.from(new Set(Object.values(answers).flatMap((v) => (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.photos) ? v.photos : []))));
 
+const CONTENT_SCHEMA = 'teachmate.rich-content';
+const CONTENT_VERSION = 1;
+function cleanContentDocument(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== CONTENT_SCHEMA || value.version !== CONTENT_VERSION || !Array.isArray(value.blocks) || value.blocks.length > 2000) {
+    throw bad('Structured notation content is invalid or uses an unsupported version.');
+  }
+  let total = 0, nodeCount = 0;
+  function cleanNode(node, depth) {
+    if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 40 || ++nodeCount > 1600) throw bad('A notation expression is too complex.');
+    if (node.type === 'expression') {
+      if (node.version !== 1 || !Array.isArray(node.children) || node.children.length > 1600) throw bad('A notation expression is invalid.');
+      return { type: 'expression', version: 1, children: node.children.map((n) => cleanNode(n, depth + 1)) };
+    }
+    if (['number', 'operator', 'separator'].includes(node.type)) {
+      if (typeof node.value !== 'string' || node.value.length > 40) throw bad('A notation token is invalid.');
+      return { type: node.type, value: node.value };
+    }
+    if (node.type === 'symbol') {
+      if (typeof node.value !== 'string' || node.value.length > 40 || !['greek', 'chemical-element', 'si-unit', 'identifier'].includes(node.category)) throw bad('A notation symbol is invalid.');
+      return { type: 'symbol', value: node.value, category: node.category };
+    }
+    if (node.type === 'group') {
+      if (!['(', '[', '{'].includes(node.bracket) || !Array.isArray(node.children)) throw bad('A notation group is invalid.');
+      return { type: 'group', bracket: node.bracket, children: node.children.map((n) => cleanNode(n, depth + 1)) };
+    }
+    if (node.type === 'fraction') {
+      if (!['(', '[', '{'].includes(node.bracket) || !Array.isArray(node.numerator) || !Array.isArray(node.denominator) || !node.numerator.length || !node.denominator.length) throw bad('A fraction is invalid.');
+      return { type: 'fraction', bracket: node.bracket, numerator: node.numerator.map((n) => cleanNode(n, depth + 1)), denominator: node.denominator.map((n) => cleanNode(n, depth + 1)) };
+    }
+    if (node.type === 'function') {
+      if (!['sqrt', 'matrix'].includes(node.name) || !Array.isArray(node.argument)) throw bad('A notation function is invalid.');
+      return { type: 'function', name: node.name, argument: node.argument.map((n) => cleanNode(n, depth + 1)), bracket: ['(', '[', '{'].includes(node.bracket) ? node.bracket : '(' };
+    }
+    if (node.type === 'superscript' || node.type === 'subscript') return { type: node.type, base: cleanNode(node.base, depth + 1), script: cleanNode(node.script, depth + 1) };
+    throw bad('A notation node type is not supported.');
+  }
+  const blocks = value.blocks.map((block) => {
+    if (!block || typeof block !== 'object' || Array.isArray(block)) throw bad('A content block is invalid.');
+    if (block.type === 'text') {
+      if (typeof block.text !== 'string') throw bad('A text block is invalid.');
+      total += block.text.length;
+      return { type: 'text', text: block.text };
+    }
+    if (block.type !== 'notation' || typeof block.source !== 'string' || !block.source.trim() || block.source.length > 3000 || !['teachmate-notation-v1', 'latex-legacy-v1'].includes(block.syntax)) throw bad('A notation block is invalid.');
+    total += block.source.length;
+    const out = { type: 'notation', syntax: block.syntax, source: block.source, display: block.display === true };
+    if (block.syntax === 'teachmate-notation-v1') out.ast = cleanNode(block.ast, 0);
+    return out;
+  });
+  if (total > 30000) throw bad('Structured content is too long.');
+  return { schema: CONTENT_SCHEMA, version: CONTENT_VERSION, blocks };
+}
+function cleanContentMap(value, answers) {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value)) throw bad('The structured answer content is invalid.');
+  const out = {};
+  for (const [key, document] of Object.entries(value)) {
+    if (!QUESTION_INDEX.test(key) || !Object.prototype.hasOwnProperty.call(answers || {}, key)) throw bad('Structured content refers to an answer that does not exist.');
+    out[key] = cleanContentDocument(document);
+  }
+  return out;
+}
+
+
 function optionText(options, value) {
   const option = Array.isArray(options) ? options[Number(value)] : null;
   if (option && typeof option === 'object') return String(option.text || option.label || value);
