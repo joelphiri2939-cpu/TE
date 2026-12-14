@@ -211,7 +211,7 @@
     function slashAt(s){var stack=[],found=-1;for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch==='/'){if(found>=0)return -1;found=k;}}return found;}
     function additive(s){var stack=[];for(var k=0;k<s.length;k++){var ch=s.charAt(k);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&(ch==='+'||ch==='='||(ch==='-'&&k>0&&!/[eE]/.test(s.charAt(k-1)))))return true;}return false;}
     function formula(w){var re=/([A-Z][a-z]?)(\d*)/g,m,out='',pos=0;while((m=re.exec(w))){if(m.index!==pos||!elements[m[1]])return null;out+=bs+'mathrm{'+m[1]+'}'+(m[2]?'_{'+m[2]+'}':'');pos=re.lastIndex;}return pos===w.length&&pos?out:null;}
-    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i),inner=s.slice(i+1,end).trim();return{tex:/^[0-9]+[+-]$/.test(inner)?inner:render(inner),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:num[0],end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµΩ]+/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
+    function atom(s,i){var ch=s.charAt(i);if(ch==='('||ch==='['||ch==='{'){var end=closeAt(s,i),inner=s.slice(i+1,end).trim();return{tex:/^[0-9]+[+-]$/.test(inner)?inner:render(inner),end:end+1};}var num=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);if(num)return{tex:num[0],end:i+num[0].length};var w=s.slice(i).match(/^[A-Za-zµμΩ]+\d*/);if(w){var word=w[0],f=formula(word);return{tex:greek[word]?bs+greek[word]:isUnit(word)?bs+'mathrm{'+word+'}':f||word,end:i+word.length};}throw new Error('Add a value after the power or subscript.');}
     function splitTop(s,separator){var parts=[],stack=[],start=0;for(var z=0;z<s.length;z++){var ch=s.charAt(z);if(ch==='(')stack.push(')');else if(ch==='[')stack.push(']');else if(ch==='{')stack.push('}');else if(ch===')'||ch===']'||ch==='}')stack.pop();else if(!stack.length&&ch===separator){parts.push(s.slice(start,z));start=z+1;}}parts.push(s.slice(start));return parts;}
     function render(s){
       var out='',i=0,prior=false,previousChemical=false;
@@ -233,13 +233,13 @@
         if(s.slice(i,i+2)==='!='){out+=bs+'ne ';i+=2;prior=false;previousChemical=false;continue;}
         var number=s.slice(i).match(/^(?:\d+(?:[.,]\d*)?|[.,]\d+)(?:[eE][+-]?\d+)?/);
         if(number){out+=number[0].replace(',','{,}');i+=number[0].length;prior=true;previousChemical=false;continue;}
-        var wm=s.slice(i).match(/^[A-Za-zµΩ]+/);
+        var wm=s.slice(i).match(/^[A-Za-zµμΩ]+\d*/);
         if(wm){
           var word=wm[0],f=formula(word);
           if(word==='matrix'&&/[([{]/.test(s.charAt(i+word.length))){
             var matrixStart=i+word.length,matrixEnd=closeAt(s,matrixStart);
             var matrixRows=splitTop(s.slice(matrixStart+1,matrixEnd),';');
-            var matrixCells=matrixRows.map(function(row){return splitTop(row,',');});
+            var matrixCells=matrixRows.map(function(row){row=row.trim();if(/^[([{]/.test(row)){var rowEnd=closeAt(row,0);if(rowEnd===row.length-1)row=row.slice(1,-1);}return splitTop(row,',');});
             var matrixWidth=matrixCells[0].length;
             if(!matrixWidth||matrixCells.some(function(row){return row.length!==matrixWidth||row.some(function(cell){return !cell.trim();});}))throw new Error('A matrix needs the same number of values in every row.');
             out+=bs+'begin{bmatrix}'+matrixCells.map(function(row){return row.map(function(cell){return render(cell.trim());}).join(' & ');}).join(bs+bs+' ')+bs+'end{bmatrix}';
