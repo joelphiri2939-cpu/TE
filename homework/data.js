@@ -386,8 +386,11 @@
       id: draft.id, schemaVersion: SCHEMA, schoolId: me.schoolId, teacherId: me.teacherId,
       title: view.title, className: view.className, subject: view.subject, topic: view.topic,
       learningObjectives: view.learningObjectives, instructions: view.instructions, assessmentInstructions: view.assessmentInstructions,
+      contentVersion: view.contentVersion, titleContent: view.titleContent, topicContent: view.topicContent,
+      learningObjectivesContent: view.learningObjectivesContent, instructionsContent: view.instructionsContent,
+      assessmentInstructionsContent: view.assessmentInstructionsContent,
       dueAt: new Date(view.dueAt).toISOString(), estimatedMinutes: Number(view.estimatedMinutes), allowLate: !!view.allowLate, lateNote: view.lateNote || '',
-      totalMarks: view.totalMarks, questionCount: view.questions.length,
+      lateNoteContent: view.lateNoteContent, totalMarks: view.totalMarks, questionCount: view.questions.length,
       questions: view.questions.map(function (q) {
         const item = Object.assign({}, q);
         if (item.media) item.media = item.media.map(function (m) { return { resource: m.id, name: m.name }; });
@@ -398,7 +401,7 @@
       resources: resources, publishId: publishId
     });
     const key = clean({
-      schemaVersion: SCHEMA, assignmentId: draft.id, schoolId: me.schoolId, teacherId: me.teacherId, publishId: publishId,
+      schemaVersion: SCHEMA, contentVersion: prepared.key.contentVersion, assignmentId: draft.id, schoolId: me.schoolId, teacherId: me.teacherId, publishId: publishId,
       questions: prepared.key.questions.map(function (q) {
         const item = Object.assign({}, q);
         if (item.teacherAnnotations) { item.teacherAnnotationsJson = JSON.stringify(item.teacherAnnotations); delete item.teacherAnnotations; } // Firestore forbids nested lists
