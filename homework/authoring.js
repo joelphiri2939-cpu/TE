@@ -1248,12 +1248,12 @@
               return h(FileRow, {
                 key: a.id, file: a, blob: blobs.current[a.id],
                 onRemove: function () {
-                  const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle;
+                  const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle, beforeQuestions = draft.questions;
                   const questions = beforePaper === a.id
                     ? draft.questions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); })
                     : draft.questions;
                   set({ attachments: before.filter(function (x) { return x.id !== a.id; }), paperId: beforePaper === a.id ? '' : beforePaper, questions: questions });
-                  setToast({ message: a.name + ' removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle }); } });
+                  setToast({ message: a.name + ' removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle, questions: beforeQuestions }); } });
                 }
               });
             }),
