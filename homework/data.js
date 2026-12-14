@@ -203,6 +203,12 @@
       if (!assignmentId || !studentId || !payload || !state.server || typeof state.server.saveTeacherMark !== 'function') {
         throw makeError('invalid', 'The assignment, student and marks are required.');
       }
+      payload = Object.assign({}, payload, {
+        feedbackContent: makeContentDocument(payload.feedback || ''),
+        questionFeedbackContent: Object.keys(payload.questionFeedback || {}).reduce(function (out, key) {
+          out[key] = makeContentDocument(payload.questionFeedback[key]); return out;
+        }, {})
+      });
       return state.server.saveTeacherMark(assignmentId, studentId, payload);
     });
   }
@@ -269,18 +275,20 @@
     else if (value && typeof value === 'object') Object.keys(value).forEach(function (k) { assertNoNestedArrays(value[k], path + '.' + k); });
   }
   const clean = function (value) { return JSON.parse(JSON.stringify(value)); };
+  function makeContentDocument(value) {
+    value = String(value == null ? '' : value);
+    if (global.TMMath && typeof global.TMMath.toStructured === 'function') return global.TMMath.toStructured(value);
+    const slash = String.fromCharCode(92), dollar = String.fromCharCode(36);
+    if (value.indexOf('⟦') >= 0 || value.indexOf(slash + '(') >= 0 || value.indexOf(slash + '[') >= 0 || value.indexOf(dollar) >= 0) throw makeError('not_ready', 'The notation engine must load before this assignment can be published. Refresh and try again.');
+    return { schema: 'teachmate.rich-content', version: 1, blocks: [{ type: 'text', text: value }] };
+  }
+
 
   // Turns a validated local draft into: the learner-safe record, the teacher key, and the files to store.
   function prepare(draft, blobs) {
     const view = Authoring().toLearnerView(draft);
     const key = Authoring().toTeacherKey(draft);
-    function contentDocument(value) {
-      value = String(value == null ? '' : value);
-      if (global.TMMath && typeof global.TMMath.toStructured === 'function') return global.TMMath.toStructured(value);
-      const slash = String.fromCharCode(92), dollar = String.fromCharCode(36);
-      if (value.indexOf('⟦') >= 0 || value.indexOf(slash + '(') >= 0 || value.indexOf(slash + '[') >= 0 || value.indexOf(dollar) >= 0) throw makeError('not_ready', 'The notation engine must load before this assignment can be published. Refresh and try again.');
-      return { schema: 'teachmate.rich-content', version: 1, blocks: [{ type: 'text', text: value }] };
-    }
+    const contentDocument = makeContentDocument;
     view.contentVersion = 1;
     view.instructionsContent = contentDocument(view.instructions);
     view.assessmentInstructionsContent = contentDocument(view.assessmentInstructions);
