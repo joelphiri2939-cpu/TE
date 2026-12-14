@@ -22,6 +22,7 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const Notation = require('../math/tm-math.js');
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
 const TYPES = {
@@ -156,7 +157,13 @@ function cleanContentDocument(value) {
     if (block.type !== 'notation' || typeof block.source !== 'string' || !block.source.trim() || block.source.length > 3000 || !['teachmate-notation-v1', 'latex-legacy-v1'].includes(block.syntax)) throw bad('A notation block is invalid.');
     total += block.source.length;
     const out = { type: 'notation', syntax: block.syntax, source: block.source, display: block.display === true };
-    if (block.syntax === 'teachmate-notation-v1') out.ast = cleanNode(block.ast, 0);
+    if (block.syntax === 'teachmate-notation-v1') {
+      out.ast = cleanNode(block.ast, 0);
+      let expected;
+      try { expected = Notation.toStructured('⟦' + block.source + '⟧').blocks[0].ast; }
+      catch (_) { throw bad('A notation source expression is invalid.'); }
+      if (JSON.stringify(out.ast) !== JSON.stringify(expected)) throw bad('The structured notation tree does not match its source expression.');
+    }
     return out;
   });
   if (total > 30000) throw bad('Structured content is too long.');
