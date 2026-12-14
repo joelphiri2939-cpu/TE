@@ -56,28 +56,23 @@
   function parse(text) {
     text = text == null ? '' : String(text);
     if (text.length > LIMITS.text) return [{ type: 'text', value: text, start: 0, end: text.length }];
-    var blocks = [];
-    var i = 0, n = text.length, textStart = 0;
+    var blocks = [], i = 0, n = text.length, textStart = 0;
     function pushText(from, to) { if (to > from) blocks.push({ type: 'text', value: text.slice(from, to), start: from, end: to }); }
     while (i < n) {
-      var ch = text.charAt(i);
-      if (ch === '\\' && text.charAt(i + 1) === '$') { i += 2; continue; }
-      var open = null, close = null, display = false;
-      if (ch === '$' && text.charAt(i + 1) === '$') { open = '$$'; close = '$$'; display = true; }
+      var ch = text.charAt(i), open = null, close = null, display = false, notation = false;
+      if (ch === '⟦') { open = '⟦'; close = '⟧'; notation = true; }
+      else if (ch === '$' && text.charAt(i + 1) === '$') { open = '$$'; close = '$$'; display = true; }
       else if (ch === '$') { open = '$'; close = '$'; }
       else if (ch === '\\' && text.charAt(i + 1) === '[') { open = '\\['; close = '\\]'; display = true; }
       else if (ch === '\\' && text.charAt(i + 1) === '(') { open = '\\('; close = '\\)'; }
       if (!open) { i++; continue; }
       var from = i + open.length, to = findClose(text, from, close);
       if (to < 0) { i += open.length; continue; }
-      var inner = text.slice(from, to);
-      var valid = inner.trim().length > 0 && inner.length <= LIMITS.source;
-      // "$5 and $10" is money, not mathematics: the inside may not start or end with a space or run over a line,
-      // and the closing dollar may not be followed by a digit.
+      var inner = text.slice(from, to), valid = inner.trim().length > 0 && inner.length <= LIMITS.source;
       if (valid && open === '$') valid = !/^\s|\s$/.test(inner) && !/\n/.test(inner) && !/\d/.test(text.charAt(to + 1));
       if (!valid) { i += open.length; continue; }
       pushText(textStart, i);
-      blocks.push({ type: 'math', source: inner.trim(), display: display, explicit: true, start: i, end: to + close.length });
+      blocks.push({ type: 'math', source: inner.trim(), notation: notation, display: display, explicit: !notation, start: i, end: to + close.length });
       i = to + close.length; textStart = i;
     }
     pushText(textStart, n);
@@ -85,17 +80,15 @@
   }
 
   function findClose(text, from, close) {
+    if (close === '⟧') return text.indexOf(close, from);
     var i = from;
     while (i < text.length) {
-      var ch = text.charAt(i);
-      if (ch === '\\') {
+      if (text.charAt(i) === '\\') {
         if (close === '$' || close === '$$') { i += 2; continue; }
         if (text.substr(i, close.length) === close) return i;
         i += 2; continue;
       }
-      if ((close === '$' || close === '$$') && text.substr(i, close.length) === close) {
-        return i;
-      }
+      if ((close === '$' || close === '$$') && text.substr(i, close.length) === close) return i;
       i++;
     }
     return -1;
@@ -256,6 +249,7 @@
     text = text == null ? '' : String(text);
     return parse(text).map(function (b) {
       if (b.type === 'text') return b.value;
+      if (b.notation) return '⟦' + b.source + '⟧';
       if (b.explicit) return text.slice(b.start, b.end);
       return b.display ? '$$' + b.source + '$$' : '$' + b.source + '$';
     }).join('');
@@ -311,16 +305,16 @@
     for (var i = 0; i < nodes.length; i++) {
       var el = nodes[i];
       try { renderTo(el, el.getAttribute('data-tex') || '', el.getAttribute('data-display') === '1'); }
-      catch (e) { el.classList.remove('tmm-pending'); el.classList.add('tmm-fail'); el.textContent = el.getAttribute('data-tex') || ''; el.title = 'This equation could not be displayed'; }
+      catch (e) { el.classList.remove('tmm-pending'); el.classList.add('tmm-fail'); el.textContent = el.getAttribute('data-source') || el.getAttribute('data-tex') || ''; el.title = 'This notation could not be displayed'; }
     }
   }
 
   function mathNode(source, display) {
     var el = doc.createElement(display ? 'div' : 'span');
     el.className = 'tmm-math ' + (display ? 'tmm-display' : 'tmm-inline') + ' tmm-pending';
-    el.setAttribute('data-tex', source); el.setAttribute('data-display', display ? '1' : '0');
-    el.setAttribute('role', 'img'); el.setAttribute('aria-label', source);
-    el.textContent = source; // shown until KaTeX is ready (and if it never loads)
+    el.setAttribute('data-tex', source); el.setAttribute('data-source', arguments.length > 2 ? arguments[2] : source); el.setAttribute('data-display', display ? '1' : '0');
+    el.setAttribute('role', 'img'); el.setAttribute('aria-label', arguments.length > 2 ? arguments[2] : source);
+    el.textContent = arguments.length > 2 ? arguments[2] : source;
     return el;
   }
 
@@ -333,7 +327,7 @@
     var needsMath = false;
     blocks.forEach(function (b) {
       if (b.type === 'text') el.appendChild(doc.createTextNode(b.value));
-      else { needsMath = true; el.appendChild(mathNode(b.source, b.display)); }
+      else { needsMath = true; try { el.appendChild(mathNode(b.notation ? notationToTex(b.source) : b.source, b.display, b.source)); } catch (error) { var invalid = doc.createElement('span'); invalid.className = 'tmm-fail'; invalid.textContent = '⟦' + b.source + '⟧'; invalid.title = error && error.message ? error.message : 'Invalid notation'; invalid.setAttribute('role', 'img'); invalid.setAttribute('aria-label', invalid.title); el.appendChild(invalid); } }
     });
     if (needsMath) loadKatex().then(function () { hydrate(el); }).catch(function () { /* source stays visible */ });
     return el;
