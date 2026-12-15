@@ -485,12 +485,12 @@
           if (current.teacherId !== me.teacherId) throw makeError('forbidden', 'This assignment belongs to another teacher.');
           if (known === null || current.revision !== known) throw makeError('conflict', 'This assignment was published or changed somewhere else. Open it from Drafts on the original device, or save your work as a copy.');
           if (current.status === 'archived') throw makeError('invalid', 'This assignment is archived. Restore it before publishing changes.');
+          if (current.contentFingerprint && current.contentFingerprint === records.record.contentFingerprint) {
+            throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
+          }
           revision = current.revision + 1; status = current.status; firstPublishedAt = current.firstPublishedAt || now; createdAt = current.createdAt || createdAt;
         } else if (known !== null) {
           throw makeError('conflict', 'This assignment was deleted somewhere else, so the update was not published.');
-        }
-        if (current.contentFingerprint && current.contentFingerprint === records.record.contentFingerprint) {
-          throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
         }
         outcome = { revision: revision, publishedAt: now, contentFingerprint: records.record.contentFingerprint };
         tx.set(ref, Object.assign({}, records.record, { status: status, revision: revision, createdAt: createdAt, firstPublishedAt: firstPublishedAt, publishedAt: now, updatedAt: now }));
