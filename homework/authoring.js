@@ -362,6 +362,7 @@
     if (!text(draft.className)) add('className', 'details', 'Choose or enter a class.');
     if (!text(draft.subject)) add('subject', 'details', 'Choose or enter a subject.');
     if (!text(draft.instructions)) add('instructions', 'details', 'Write instructions for learners.');
+    // Learning objectives are optional; no validation is required.
     const due = parseLocalDateTime(draft.dueAt);
     if (!Number.isFinite(due)) add('dueAt', 'details', 'Set a valid due date and time.');
     else if (due <= Date.now()) add('dueAt', 'details', 'The due date must be in the future.');
@@ -1360,7 +1361,7 @@
         h('div', { className: 'tma-bar' },
           h('span', { className: 'tma-bar-info' }, validation.totalMarks + ' marks · ' + (validation.valid ? 'Ready to preview' : 'Incomplete: ' + validation.errors.length + ' to finish')),
           button(status.kind === 'saving' ? 'Saving…' : 'Save draft', handleManualSave, 'light', { disabled: status.kind === 'saving' || loading || adding }),
-          section === 'preview' ? button('Continue editing', function () { go('questions'); }, canPublish ? 'light' : 'lime') : button('Preview assignment', openPreview, canPublish ? 'light' : 'lime'),
+          section === 'preview' ? button('Continue editing', function () { go('questions'); }, canPublish ? 'light' : 'lime') : button('Next and preview assignment', openPreview, canPublish ? 'light' : 'lime'),
           canPublish ? button(draft.publication ? 'Publish update' : 'Publish', startPublish, 'lime', { disabled: !!publishing || loading || adding }) : null
         ),
         picker ? h(Dialog, { title: 'Choose a question type', onClose: function () { setPicker(false); } },
