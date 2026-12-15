@@ -491,14 +491,14 @@
     if (!schoolId || !teacherId) throw new Error('A school and authenticated teacher are required to open the assignment editor.');
     const diagramKit = Diagram.create(React);
 
-    /* ── mathematics components (plain text is the fallback while the maths layer loads) ── */
+    /* ── shared native notation engine ── */
     function useMathReady() {
-      const state = useState(!!global.TMMath), ready = state[0], setReady = state[1];
+      const state = useState(!!global.TMNotation), ready = state[0], setReady = state[1];
       useEffect(function () {
-        if (global.TMMath) { setReady(true); return undefined; }
-        const on = function () { setReady(true); };
-        global.addEventListener('tmmath-ready', on);
-        return function () { global.removeEventListener('tmmath-ready', on); };
+        if (global.TMNotation) { setReady(true); return undefined; }
+        const on = function () { setReady(!!global.TMNotation); };
+        global.addEventListener('load', on);
+        return function () { global.removeEventListener('load', on); };
       }, []);
       return ready;
     }
@@ -506,18 +506,20 @@
       const ready = useMathReady(), ref = useRef(null), value = props.text == null ? '' : String(props.text);
       useEffect(function () {
         const node = ref.current; if (!node) return;
-        if (ready && global.TMMath) global.TMMath.renderInto(node, value); else node.textContent = value;
+        if (ready && global.TMNotation) global.TMNotation.renderInto(node, value); else node.textContent = value;
       }, [ready, value]);
       return h(props.tag || 'div', { ref: ref, className: 'tmm' + (props.className ? ' ' + props.className : '') });
     }
     function MathField(props) {
-      const ready = useMathReady(), ta = useRef(null), mount = useRef(null), value = props.textarea.value;
+      const ready = useMathReady(), ta = useRef(null), value = props.textarea.value;
+      const textarea = Object.assign({}, props.textarea, { ref: ta, 'data-tm-notation': 'true' });
       useEffect(function () {
-        if (!ready || !ta.current || !mount.current || !global.TMMath) return undefined;
-        return global.TMMath.enhance(ta.current, { mount: mount.current });
+        if (!ready || !ta.current || !global.TMNotation) return undefined;
+        global.TMNotation.enhance(ta.current);
+        return undefined;
       }, [ready]);
-      useEffect(function () { if (ta.current && ta.current.__tmmRefresh) ta.current.__tmmRefresh(); }, [value]);
-      return h(React.Fragment, null, h('textarea', Object.assign({}, props.textarea, { ref: ta })), h('div', { ref: mount }));
+      useEffect(function () { if (ta.current && ta.current.__tmNotationRefresh) ta.current.__tmNotationRefresh(); }, [value]);
+      return h('textarea', textarea);
     }
     const Figure = diagramKit.Figure, DiagramEditor = diagramKit.Editor, useObjectUrl = diagramKit.useObjectUrl;
 
