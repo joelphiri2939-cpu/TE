@@ -314,6 +314,8 @@
         const questions = detail.questions || [];
         const initMarks = function () { const m = {}; Object.keys(detail.marksByQuestion || {}).forEach(function (k) { m[k] = String(detail.marksByQuestion[k]); }); return m; };
         const marksState = useState(initMarks); const marks = marksState[0], setMarks = marksState[1];
+        const initPartMarks = function () { const m = {}; Object.keys(detail.marksByPart || {}).forEach(function (q) { m[q] = {}; Object.keys(detail.marksByPart[q] || {}).forEach(function (p) { m[q][p] = String(detail.marksByPart[q][p]); }); }); return m; };
+        const partMarksState = useState(initPartMarks); const partMarks = partMarksState[0], setPartMarks = partMarksState[1];
         const fbState = useState(function () { return Object.assign({}, detail.questionFeedback || {}); }); const qfb = fbState[0], setQfb = fbState[1];
         const overallState = useState(detail.feedback || ''); const overall = overallState[0], setOverall = overallState[1];
         const shareState = useState(!!detail.shareModelAnswers); const share = shareState[0], setShare = shareState[1];
@@ -328,26 +330,50 @@
         const errors = {};
         let total = 0, filled = 0;
         guide.forEach(function (g, i) {
-          const key = String(i), raw = (marks[key] == null ? '' : String(marks[key])).trim(), max = Number(g.marks) || 0;
-          if (raw === '') return;
-          if (!MARK_PATTERN.test(raw)) { errors[key] = 'Enter a number such as 3 or 2.5.'; return; }
-          const n = Number(raw);
-          if (n > max) { errors[key] = 'Cannot be more than ' + max + '.'; return; }
-          total += n; filled += 1;
+          const key = String(i), parts = Array.isArray(g.parts) ? g.parts : [];
+          if (parts.length) {
+            let partTotal = 0;
+            parts.forEach(function (part, pi) {
+              const pk = String(pi), raw = (partMarks[key] && partMarks[key][pk] != null ? String(partMarks[key][pk]) : '').trim(), max = Number(part.marks) || 0;
+              if (raw === '') return;
+              if (!MARK_PATTERN.test(raw)) { errors[key + '.' + pk] = 'Enter a number such as 1 or 1.5.'; return; }
+              const n = Number(raw);
+              if (n > max) { errors[key + '.' + pk] = 'Cannot be more than ' + max + '.'; return; }
+              partTotal += n; filled += 1;
+            });
+            total += partTotal;
+          } else {
+            const raw = (marks[key] == null ? '' : String(marks[key])).trim(), max = Number(g.marks) || 0;
+            if (raw === '') return;
+            if (!MARK_PATTERN.test(raw)) { errors[key] = 'Enter a number such as 3 or 2.5.'; return; }
+            const n = Number(raw);
+            if (n > max) { errors[key] = 'Cannot be more than ' + max + '.'; return; }
+            total += n; filled += 1;
+          }
         });
         const maxTotal = guide.reduce(function (s, g) { return s + (Number(g.marks) || 0); }, 0);
         const hasErrors = Object.keys(errors).length > 0;
-        const complete = filled === guide.length && guide.length > 0;
+        const requiredMarks = guide.reduce(function (n, g) { return n + (Array.isArray(g.parts) && g.parts.length ? g.parts.length : 1); }, 0);
+        const complete = filled === requiredMarks && requiredMarks > 0;
         const pct = maxTotal > 0 ? Math.round(total / maxTotal * 1000) / 10 : 0;
         const status = released ? 'released' : complete ? 'ready_to_release' : filled ? 'in_progress' : 'not_marked';
         const busy = !!saving;
 
         function submit(release, why) {
           if (busy || hasErrors) return;
-          const payload = { marksByQuestion: {}, questionFeedback: {}, feedback: overall, releaseFeedback: !!release, shareModelAnswers: share, expectedVersion: detail.markVersion || 0 };
+          const payload = { marksByQuestion: {}, marksByPart: {}, questionFeedback: {}, feedback: overall, releaseFeedback: !!release, shareModelAnswers: share, expectedVersion: detail.markVersion || 0 };
           guide.forEach(function (g, i) {
-            const k = String(i), raw = (marks[k] == null ? '' : String(marks[k])).trim();
-            if (raw !== '') payload.marksByQuestion[k] = raw;
+            const k = String(i), parts = Array.isArray(g.parts) ? g.parts : [];
+            if (parts.length) {
+              payload.marksByPart[k] = {};
+              parts.forEach(function (part, pi) {
+                const pk = String(pi), raw = (partMarks[k] && partMarks[k][pk] != null ? String(partMarks[k][pk]) : '').trim();
+                if (raw !== '') payload.marksByPart[k][pk] = raw;
+              });
+            } else {
+              const raw = (marks[k] == null ? '' : String(marks[k])).trim();
+              if (raw !== '') payload.marksByQuestion[k] = raw;
+            }
             if (qfb[k] && String(qfb[k]).trim()) payload.questionFeedback[k] = qfb[k];
           });
           if (release) {
@@ -390,11 +416,24 @@
                 ${g.expectedAnswer || g.rubric ? html`<details className="tmh-q-guide"><summary>Marking guide (only you can see this)</summary>
                   ${g.expectedAnswer ? html`<p><strong>Expected answer:</strong> ${g.expectedAnswer}</p>` : null}
                   ${g.rubric ? html`<p><strong>Rubric:</strong> ${g.rubric}</p>` : null}</details>` : null}
-                <div className="tmh-q-grade">
-                  <div><label className="tmh-mark-label" for=${'tmh-m-' + key}>Marks (0–${max})</label>
+                ${Array.isArray(g.parts) && g.parts.length ? html`<div className="tmh-part-marking">
+                  <p className="tmh-field-hint">Award marks for each sub-question. The question total is calculated automatically.</p>
+                  ${g.parts.map(function (part, pi) {
+                    const pk = String(pi), partKey = key + '.' + pk, partMax = Number(part.marks) || 0, raw = partMarks[key] && partMarks[key][pk] != null ? partMarks[key][pk] : '';
+                    return html`<div className="tmh-part-grade" key=${partKey}>
+                      <div className="tmh-part-grade-head"><strong>${part.label || ('Part ' + String.fromCharCode(97 + pi))}</strong><span>${partMax} ${partMax === 1 ? 'mark' : 'marks'}</span></div>
+                      <label className="tmh-mark-label" for=${'tmh-m-' + partKey}>Marks (0–${partMax})</label>
+                      <input id=${'tmh-m-' + partKey} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[partKey] ? 'true' : 'false'} value=${raw}
+                        onChange=${function (e) { const v = e.target.value; edit(function () { setPartMarks(function (o) { const next = Object.assign({}, o), row = Object.assign({}, next[key] || {}); row[pk] = v; next[key] = row; return next; }); }); }} placeholder="–"/>
+                      ${errors[partKey] ? html`<p className="tmh-field-error" role="alert">${errors[partKey]}</p>` : null}
+                    </div>`;
+                  })}
+                  <p className="tmh-field-hint">Awarded for this question: ${(g.parts || []).reduce(function (sum, part, pi) { const v = partMarks[key] && Number(partMarks[key][String(pi)]); return sum + (Number.isFinite(v) ? v : 0); }, 0)} / ${max}</p>
+                </div>` : html`<div><label className="tmh-mark-label" for=${'tmh-m-' + key}>Marks (0–${max})</label>
                     <input id=${'tmh-m-' + key} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[key] ? 'true' : 'false'} value=${marks[key] == null ? '' : marks[key]}
                       onChange=${function (e) { const v = e.target.value; edit(function () { setMarks(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="–"/>
-                    ${errors[key] ? html`<p className="tmh-field-error" role="alert">${errors[key]}</p>` : html`<p className="tmh-field-hint">Leave blank if not yet marked. Blank is not zero.</p>`}</div>
+                    ${errors[key] ? html`<p className="tmh-field-error" role="alert">${errors[key]}</p>` : html`<p className="tmh-field-hint">Leave blank if not yet marked. Blank is not zero.</p>`}</div>`}
+                <div className="tmh-q-grade">
                   <div><label className="tmh-mark-label" for=${'tmh-f-' + key}>Feedback on this question</label>
                     <textarea id=${'tmh-f-' + key} className="tmh-mark-feedback" rows="2" maxLength="1000" value=${qfb[key] || ''}
                       onChange=${function (e) { const v = e.target.value; edit(function () { setQfb(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="Optional"></textarea></div>
