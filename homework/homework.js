@@ -324,6 +324,15 @@
         const reasonState = useState({ open: false, text: '' }); const reason = reasonState[0], setReason = reasonState[1];
         const dirtyState = useState(false); const dirty = dirtyState[0], setDirty = dirtyState[1];
         const requestRef = React.useRef(null);
+        const notationRootRef = React.useRef(null);
+        React.useEffect(function () {
+          const root = notationRootRef.current;
+          if (!root || !global.TMNotation) return;
+          global.TMNotation.enhanceAll(root);
+          Array.prototype.forEach.call(root.querySelectorAll('[data-notation-answer]'), function (node) {
+            global.TMNotation.renderInto(node, node.textContent || '');
+          });
+        }, []);
 
         const released = detail.releasedVersion > 0;
         const edit = function (fn) { requestRef.current = null; setDirty(true); setMsg(null); fn(); };
@@ -397,7 +406,7 @@
           submit(true, '');
         }
 
-        return html`<div className="tmh-ws">
+        return html`<div className="tmh-ws" ref=${notationRootRef}>
           <div className="tmh-ws-bar">
             <div className="tmh-ws-score"><strong>${total}</strong><span>/ ${maxTotal} marks · ${pct}%</span></div>
             <span className=${'tmh-state tmh-state-' + status}>${STATUS_TEXT[status]}${released ? ' · v' + detail.releasedVersion : ''}</span>
@@ -435,19 +444,19 @@
                     ${errors[key] ? html`<p className="tmh-field-error" role="alert">${errors[key]}</p>` : html`<p className="tmh-field-hint">Leave blank if not yet marked. Blank is not zero.</p>`}</div>`}
                 <div className="tmh-q-grade">
                   <div><label className="tmh-mark-label" for=${'tmh-f-' + key}>Feedback on this question</label>
-                    <textarea id=${'tmh-f-' + key} className="tmh-mark-feedback" rows="2" maxLength="1000" value=${qfb[key] || ''}
+                    <textarea id=${'tmh-f-' + key} className="tmh-mark-feedback" data-tm-notation="true" rows="2" maxLength="1000" value=${qfb[key] || ''}
                       onChange=${function (e) { const v = e.target.value; edit(function () { setQfb(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="Optional"></textarea></div>
                 </div>
               </article>`;
             })}
           </div>
           <label className="tmh-mark-label" for="tmh-overall">Overall feedback</label>
-          <textarea id="tmh-overall" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${overall} onChange=${function (e) { const v = e.target.value; edit(function () { setOverall(v); }); }} placeholder="A short, encouraging summary of what went well and what to improve."></textarea>
+          <textarea id="tmh-overall" className="tmh-mark-feedback" data-tm-notation="true" rows="4" maxLength="5000" value=${overall} onChange=${function (e) { const v = e.target.value; edit(function () { setOverall(v); }); }} placeholder="A short, encouraging summary of what went well and what to improve."></textarea>
           <label className="tmh-check"><input type="checkbox" checked=${share} onChange=${function (e) { const v = e.target.checked; edit(function () { setShare(v); }); }}/> <span>Show the model answers to the student when released</span></label>
           ${msg ? html`<div className=${'tmh-notice tmh-notice-' + msg.kind} role="alert">${msg.text}${msg.conflict ? html` <button type="button" className="tmh-link" onClick=${props.onReload}>Reload latest</button>` : null}</div>` : null}
           ${reason.open ? html`<div className="tmh-reason">
             <label className="tmh-mark-label" for="tmh-reason">Reason for correction (the student is told, and it is kept in the audit history)</label>
-            <textarea id="tmh-reason" className="tmh-mark-feedback" rows="2" maxLength="500" value=${reason.text} onChange=${function (e) { setReason({ open: true, text: e.target.value }); }} placeholder="e.g. Question 3 was marked wrongly"></textarea>
+            <textarea id="tmh-reason" className="tmh-mark-feedback" data-tm-notation="true" rows="2" maxLength="500" value=${reason.text} onChange=${function (e) { setReason({ open: true, text: e.target.value }); }} placeholder="e.g. Question 3 was marked wrongly"></textarea>
             <div className="tmh-mark-actions"><button type="button" className="tmh-btn tmh-btn-primary" disabled=${busy || hasErrors || reason.text.trim().length < 5} onClick=${function () { submit(true, reason.text.trim()); }}>${saving === 'release' ? 'Releasing…' : 'Release correction'}</button>
               <button type="button" className="tmh-btn tmh-btn-light" onClick=${function () { setReason({ open: false, text: '' }); }}>Cancel</button></div>
           </div>` : null}
