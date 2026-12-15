@@ -1277,7 +1277,7 @@
                     response.prompt = 'Write your answers to the questions specified in the assignment instructions.';
                     response.paperAuto = true; questions.push(response);
                   }
-                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\.[^.]+$/, '') });
+                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\.[^.]+$/, ''), questions: questions });
                 } }),
                 h('span', { className: 'tma-paper-choice-main' }, h('strong', null, a.name), h('small', null, a.type === 'application/pdf' ? 'PDF document' : 'Image document')),
                 h('span', { className: 'tma-paper-radio' }, draft.paperId === a.id ? 'Selected' : 'Select')
