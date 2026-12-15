@@ -163,6 +163,29 @@ function parseMarks(marks, guide) {
   return clean;
 }
 
+function parsePartMarks(value, guide) {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 100) throw bad('The sub-question marks are invalid.');
+  const clean = {};
+  for (const [rawQuestion, rawParts] of Object.entries(value)) {
+    if (!QUESTION_INDEX.test(rawQuestion) || !guide[Number(rawQuestion)]) throw bad('A sub-question refers to a question that does not exist.');
+    const parts = Array.isArray(guide[Number(rawQuestion)].parts) ? guide[Number(rawQuestion)].parts : [];
+    if (!parts.length || !rawParts || typeof rawParts !== 'object' || Array.isArray(rawParts) || Object.keys(rawParts).length > 100) throw bad('Sub-question marks were supplied for a question without sub-questions.');
+    const row = {};
+    for (const [rawPart, rawMark] of Object.entries(rawParts)) {
+      if (!QUESTION_INDEX.test(rawPart) || !parts[Number(rawPart)]) throw bad('A sub-question number is invalid.');
+      if (rawMark === '' || rawMark === null || rawMark === undefined || (typeof rawMark !== 'number' && typeof rawMark !== 'string')) throw bad('Enter a mark for each sub-question or leave it unmarked.');
+      const text = String(rawMark).trim();
+      if (text.startsWith('-') || !MARK_TEXT.test(text)) throw bad('A sub-question mark must be a non-negative number such as 1 or 1.5.');
+      const mark = Number(text), maximum = Number(parts[Number(rawPart)].marks);
+      if (!Number.isFinite(maximum) || mark > maximum) throw bad('A sub-question mark cannot exceed its allocated maximum of ' + maximum + '.');
+      row[String(Number(rawPart))] = round2(mark);
+    }
+    clean[String(Number(rawQuestion))] = row;
+  }
+  return clean;
+}
+
 function parseQuestionFeedback(value, guide) {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Array.isArray(value) || Object.keys(value).length > 100) throw bad('The question feedback is invalid.');
@@ -178,8 +201,8 @@ function parseQuestionFeedback(value, guide) {
 }
 
 const sortedObject = (obj) => Object.keys(obj || {}).sort((a, b) => Number(a) - Number(b)).reduce((acc, k) => { acc[k] = obj[k]; return acc; }, {});
-const contentHash = (marks, questionFeedback, overall, shareModelAnswers) =>
-  sha(JSON.stringify({ m: sortedObject(marks), q: sortedObject(questionFeedback), o: overall, s: !!shareModelAnswers }));
+const contentHash = (marks, partMarks, questionFeedback, overall, shareModelAnswers) =>
+  sha(JSON.stringify({ m: sortedObject(marks), p: sortedObject(partMarks), q: sortedObject(questionFeedback), o: overall, s: !!shareModelAnswers }));
 
 const toIso = (value) => (value && value.toDate ? value.toDate().toISOString() : null);
 const isoOrNull = (value) => (typeof value === 'string' ? value : toIso(value));
@@ -195,7 +218,8 @@ function studentResult(r) {
     correction: r.correction ? { reason: r.correction.reason, correctedAt: toIso(r.releasedAt) } : null,
     questions: (r.questions || []).map((q) => ({
       index: q.index, type: q.type, prompt: q.prompt, maxMarks: q.maxMarks, awarded: q.awarded,
-      answerText: q.answerText, feedback: q.feedback || '', modelAnswer: q.modelAnswer || null
+      answerText: q.answerText, feedback: q.feedback || '', modelAnswer: q.modelAnswer || null,
+      parts: (q.parts || []).map((p) => ({ label: p.label || '', maxMarks: p.maxMarks, awarded: p.awarded }))
     }))
   };
 }
@@ -859,7 +883,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
       officialStudentId: student.officialStudentId || '', studentName: student.studentName || 'Student', className: student.className || '',
       assignmentRevision: x.assignmentRevision, answers: x.answers || {},
-      marksByQuestion: x.marksByQuestion || {}, questionFeedback: x.questionFeedback || {}, shareModelAnswers: !!x.shareModelAnswers,
+      marksByQuestion: x.marksByQuestion || {}, marksByPart: x.marksByPart || {}, questionFeedback: x.questionFeedback || {}, shareModelAnswers: !!x.shareModelAnswers,
       score, totalMarks: totalPossible, percentage: score !== null && totalPossible > 0 ? round2(score / totalPossible * 100) : null,
       feedback: x.feedback || '', feedbackReleased: released,
       marked: !!x.marked, markingStatus: x.markingStatus || 'unmarked',
@@ -912,14 +936,22 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const guide = keySnap.data().questions;
     const totalPossible = guide.reduce((s, q) => s + (Number(q && q.marks) || 0), 0);
     if (!(totalPossible > 0)) throw new HttpError(409, 'no_marks', 'This assignment has no marks to award, so it cannot be marked.');
+    const cleanPartMarks = parsePartMarks(body.marksByPart, guide);
     const cleanMarks = parseMarks(body.marksByQuestion, guide);
+    for (const [qIndex, parts] of Object.entries(cleanPartMarks)) cleanMarks[qIndex] = round2(Object.values(parts).reduce((sum, mark) => sum + mark, 0));
     const cleanFeedback = parseQuestionFeedback(body.questionFeedback, guide);
-    const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
-    if (releaseFeedback && !complete) throw new HttpError(409, 'incomplete', 'Mark every question before releasing feedback to the student.');
-    const markedCount = Object.keys(cleanMarks).length;
-    const score = round2(Object.values(cleanMarks).reduce((s, m) => s + m, 0));
+    const complete = guide.every((q, i) => {
+      const parts = Array.isArray(q.parts) ? q.parts : [];
+      return parts.length ? parts.every((part, pi) => Object.prototype.hasOwnProperty.call(cleanPartMarks[String(i)] || {}, String(pi))) : Object.prototype.hasOwnProperty.call(cleanMarks, String(i));
+    });
+    if (releaseFeedback && !complete) throw new HttpError(409, 'incomplete', 'Mark every question and each of its sub-questions before releasing feedback to the student.');
+    const markedCount = guide.reduce((count, q, i) => {
+      const parts = Array.isArray(q.parts) ? q.parts : [];
+      return count + (parts.length ? Object.keys(cleanPartMarks[String(i)] || {}).length : (Object.prototype.hasOwnProperty.call(cleanMarks, String(i)) ? 1 : 0));
+    }, 0);
+    const score = round2(Object.values(cleanMarks).reduce((sum, mark) => sum + mark, 0));
     const percentage = round2(score / totalPossible * 100);
-    const hash = contentHash(cleanMarks, cleanFeedback, overall, shareModelAnswers);
+    const hash = contentHash(cleanMarks, cleanPartMarks, cleanFeedback, overall, shareModelAnswers);
 
     const submissionRef = db().doc(`schools/${u.schoolId}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
     const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`);
@@ -962,7 +994,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const details = { changes: changes.slice(0, LIMITS_MARKING.audit), feedbackChanged: JSON.stringify(cur.questionFeedback || {}) !== JSON.stringify(cleanFeedback) || (cur.feedback || '') !== overall };
 
       const patch = {
-        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, shareModelAnswers, feedback: overall,
+        marksByQuestion: cleanMarks, marksByPart: cleanPartMarks, questionFeedback: cleanFeedback, shareModelAnswers, feedback: overall,
         score, percentage, totalPossible, marked: markedCount > 0, markingStatus: complete ? 'complete' : 'in_progress',
         markVersion: newVersion, contentHash: hash, markedBy: u.uid, markedAt: serverTime
       };
@@ -1008,7 +1040,12 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
           const item = {
             index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000),
             maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]),
-            feedback: cleanFeedback[String(i)] || ''
+            feedback: cleanFeedback[String(i)] || '',
+            parts: (Array.isArray(g.parts) ? g.parts : []).map((part, pi) => ({
+              label: String(part.label || ('Part ' + String.fromCharCode(97 + pi))).slice(0, 200),
+              maxMarks: Number(part.marks) || 0,
+              awarded: cleanPartMarks[String(i)] && Object.prototype.hasOwnProperty.call(cleanPartMarks[String(i)], String(pi)) ? cleanPartMarks[String(i)][String(pi)] : null
+            }))
           };
           if (shareModelAnswers && g.expectedAnswer) item.modelAnswer = String(g.expectedAnswer).slice(0, 4000);
           return item;
