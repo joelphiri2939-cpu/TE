@@ -269,6 +269,31 @@
   }
   const clean = function (value) { return JSON.parse(JSON.stringify(value)); };
 
+  // A stable content fingerprint makes an unchanged assignment idempotent.
+  // Random local IDs and publication metadata are excluded; uploaded file hashes
+  // are included so replacing a paper, image or diagram counts as a real change.
+  function fingerprintValue(value) {
+    const ignored = new Set(['id', 'schoolId', 'teacherId', 'createdAt', 'updatedAt', 'revision',
+      'publication', 'schemaVersion', 'status', 'paperId', 'imageId', 'resourceId',
+      'attachmentId', 'annotationId']);
+    if (Array.isArray(value)) return value.map(fingerprintValue);
+    if (!value || typeof value !== 'object') return value;
+    const out = {};
+    Object.keys(value).sort().forEach(function (key) {
+      if (!ignored.has(key)) out[key] = fingerprintValue(value[key]);
+    });
+    return out;
+  }
+  function contentFingerprint(draft, files) {
+    const fileParts = (files || []).map(function (f) {
+      return { kind: f.kind, name: f.name, type: f.type, size: f.size, sha256: f.sha256 };
+    }).sort(function (a, b) {
+      return JSON.stringify(a).localeCompare(JSON.stringify(b));
+    });
+    const payload = JSON.stringify({ draft: fingerprintValue(draft), files: fileParts });
+    return sha256(new Blob([payload], { type: 'application/json' }));
+  }
+
   // Turns a validated local draft into: the learner-safe record, the teacher key, and the files to store.
   function prepare(draft, blobs) {
     const view = Authoring().toLearnerView(draft);
@@ -315,7 +340,7 @@
     });
   }
 
-  function buildRecords(me, draft, prepared, publishId) {
+  function buildRecords(me, draft, prepared, publishId, fingerprint) {
     const view = prepared.view;
     const resources = {};
     prepared.files.forEach(function (f) { resources[f.resourceId] = { kind: f.kind, name: f.name, type: f.type, size: f.size, sha256: f.sha256 }; });
@@ -332,7 +357,7 @@
         return item;
       }),
       attachments: view.attachments.map(function (a) { return { resource: a.id, name: a.name, type: a.type, size: a.size }; }),
-      resources: resources, publishId: publishId
+      resources: resources, publishId: publishId, contentFingerprint: fingerprint
     });
     const key = clean({
       schemaVersion: SCHEMA, assignmentId: draft.id, schoolId: me.schoolId, teacherId: me.teacherId, publishId: publishId,
@@ -397,7 +422,17 @@
       journalAdd(me.teacherId, { assignmentId: draft.id, publishId: publishId, at: Date.now() });
       progress({ text: 'Preparing diagrams and files…', pct: 5 });
       return prepare(draft, blobs).then(function (prepared) {
-        const records = buildRecords(me, draft, prepared, publishId);
+        return contentFingerprint(draft, prepared.files).then(function (fingerprint) {
+          const records = buildRecords(me, draft, prepared, publishId, fingerprint);
+          // Check before uploading. The transaction below repeats this check to
+          // close the race between simultaneous devices or browser tabs.
+          return state.api.getDoc(assignmentRef(me.schoolId, draft.id)).then(function (existing) {
+            if (existing.exists() && existing.data().contentFingerprint === fingerprint) {
+              throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
+            }
+            return records;
+          });
+        }).then(function (records) {
         // Text-only assignments have no objects to upload. Skip the signing and
         // verification endpoints (which require at least one resource), but
         // continue through the same Firestore publication transaction.
@@ -412,6 +447,7 @@
           progress({ text: 'Publishing…', pct: 94 });
           return commitPublication(me, draft, records);
         });
+        });
       }).then(function (result) {
         committed = result;
         journalDrop(me.teacherId, publishId);
@@ -421,7 +457,7 @@
         });
       }).then(function (warnings) {
         progress({ text: 'Done', pct: 100 });
-        return { assignmentId: draft.id, revision: committed.revision, publishId: publishId, publishedAt: committed.publishedAt, warnings: warnings };
+        return { assignmentId: draft.id, revision: committed.revision, publishId: publishId, publishedAt: committed.publishedAt, contentFingerprint: committed.contentFingerprint, warnings: warnings };
       }).catch(function (error) {
         const definite = ['invalid', 'conflict', 'forbidden', 'not_configured', 'offline', 'auth'].indexOf(error.code) >= 0 || !uploaded;
         if (!committed && me && publishId && definite) {
@@ -453,7 +489,10 @@
         } else if (known !== null) {
           throw makeError('conflict', 'This assignment was deleted somewhere else, so the update was not published.');
         }
-        outcome = { revision: revision, publishedAt: now };
+        if (current.contentFingerprint && current.contentFingerprint === records.record.contentFingerprint) {
+          throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
+        }
+        outcome = { revision: revision, publishedAt: now, contentFingerprint: records.record.contentFingerprint };
         tx.set(ref, Object.assign({}, records.record, { status: status, revision: revision, createdAt: createdAt, firstPublishedAt: firstPublishedAt, publishedAt: now, updatedAt: now }));
         tx.set(kRef, Object.assign({}, records.key, { revision: revision, updatedAt: now }));
       });

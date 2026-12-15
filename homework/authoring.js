@@ -873,6 +873,7 @@
       const [classes, setClasses] = useState(config.classes || []);
       const [publishing, setPublishing] = useState(null);
       const [confirmPublish, setConfirmPublish] = useState(false);
+      const publishInFlight = useRef(false);
 
       const draftRef = useRef(draft); draftRef.current = draft;
       const blobs = useRef({});
@@ -1130,6 +1131,7 @@
       const publisher = config.publisher;
       const canPublish = !!(publisher && typeof publisher.available === 'function' && publisher.available());
       function startPublish() {
+        if (publishInFlight.current || publishing) return;
         if (pendingFiles.current > 0) { notify('Wait for the file to finish adding before publishing.'); return; }
         if (!validation.valid) return showProblems('publishing');
         saveUntilCurrent().then(function (ok) {
@@ -1138,17 +1140,19 @@
         });
       }
       function runPublish() {
+        if (publishInFlight.current) return;
+        publishInFlight.current = true;
         setConfirmPublish(false);
         setPublishing({ text: 'Preparing…', pct: 0 });
         Promise.resolve().then(function () {
           return publisher.publish(draftRef.current, blobs.current, { onProgress: function (p) { if (alive.current) setPublishing({ text: p.text, pct: p.pct }); } });
         }).then(function (result) {
-          change(function (d) { return Object.assign({}, d, { publication: { assignmentId: result.assignmentId, revision: result.revision, publishedAt: result.publishedAt } }); });
+          change(function (d) { return Object.assign({}, d, { publication: { assignmentId: result.assignmentId, revision: result.revision, publishedAt: result.publishedAt, contentFingerprint: result.contentFingerprint } }); });
           save();
           setToast({ message: result.warnings && result.warnings.length ? 'Published. ' + result.warnings[0] : 'Published to your school.' });
         }).catch(function (error) {
           setToast({ message: 'Not published: ' + (error && error.message ? error.message : 'something went wrong.') });
-        }).then(function () { if (alive.current) setPublishing(null); });
+        }).then(function () { publishInFlight.current = false; if (alive.current) setPublishing(null); });
       }
       function leave() {
         const back = function () { if (typeof componentProps.onBack === 'function') componentProps.onBack(); };
@@ -1377,7 +1381,7 @@
         confirmPublish ? h(Dialog, { title: draft.publication ? 'Publish this update?' : 'Publish this assignment?', onClose: function () { setConfirmPublish(false); } },
           h('p', null, 'Everyone in your school who can view assignments will see it. Answers and marking guidance stay private to you.'),
           h('p', { className: 'tma-hint' }, 'Diagrams and files are uploaded first. The assignment appears only after they are all verified.'),
-          h('div', { className: 'tma-actions-row' }, button('Publish now', runPublish, 'lime'), button('Cancel', function () { setConfirmPublish(false); }, 'light'))) : null,
+          h('div', { className: 'tma-actions-row' }, button('Publish now', runPublish, 'lime', { disabled: !!publishing || publishInFlight.current }), button('Cancel', function () { setConfirmPublish(false); }, 'light'))) : null,
         publishing ? h('div', { className: 'tma-dialog-back' }, h('div', { className: 'tma-dialog', role: 'alertdialog', 'aria-label': 'Publishing', 'aria-live': 'polite' },
           h('h2', null, 'Publishing…'), h('p', null, publishing.text),
           h('div', { className: 'tma-progress', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.round(publishing.pct || 0) }, h('i', { style: { width: Math.round(publishing.pct || 0) + '%' } })),
