@@ -426,7 +426,13 @@
           const records = buildRecords(me, draft, prepared, publishId, fingerprint);
           // Check before uploading. The transaction below repeats this check to
           // close the race between simultaneous devices or browser tabs.
-          return state.api.getDoc(assignmentRef(me.schoolId, draft.id)).then(function (existing) {
+          return state.api.getDocs(buildQuery(me, { scope: 'mine' })).then(function (existing) {
+            const duplicate = rows(existing).some(function (item) {
+              return item.id !== draft.id && item.contentFingerprint === fingerprint;
+            });
+            if (duplicate) throw makeError('conflict', 'This assignment has already been published to this class. No duplicate was created.');
+            return state.api.getDoc(assignmentRef(me.schoolId, draft.id));
+          }).then(function (existing) {
             if (existing.exists() && existing.data().contentFingerprint === fingerprint) {
               throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
             }
@@ -477,24 +483,30 @@
     let outcome = null;
     return state.api.runTransaction(state.db, function (tx) {
       return tx.get(ref).then(function (snap) {
-        const now = nowIso();
-        const known = draft.publication && draft.publication.assignmentId === draft.id ? draft.publication.revision : null;
-        let revision = 1, status = 'published', firstPublishedAt = now, createdAt = draft.createdAt || now;
-        if (snap.exists()) {
-          const current = snap.data();
-          if (current.teacherId !== me.teacherId) throw makeError('forbidden', 'This assignment belongs to another teacher.');
-          if (known === null || current.revision !== known) throw makeError('conflict', 'This assignment was published or changed somewhere else. Open it from Drafts on the original device, or save your work as a copy.');
-          if (current.status === 'archived') throw makeError('invalid', 'This assignment is archived. Restore it before publishing changes.');
-          if (current.contentFingerprint && current.contentFingerprint === records.record.contentFingerprint) {
-            throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
+        return tx.get(buildQuery(me, { scope: 'mine' })).then(function (ownAssignments) {
+          const duplicate = rows(ownAssignments).some(function (item) {
+            return item.id !== draft.id && item.contentFingerprint === records.record.contentFingerprint;
+          });
+          if (duplicate) throw makeError('conflict', 'This assignment has already been published to this class. No duplicate was created.');
+          const now = nowIso();
+          const known = draft.publication && draft.publication.assignmentId === draft.id ? draft.publication.revision : null;
+          let revision = 1, status = 'published', firstPublishedAt = now, createdAt = draft.createdAt || now;
+          if (snap.exists()) {
+            const current = snap.data();
+            if (current.teacherId !== me.teacherId) throw makeError('forbidden', 'This assignment belongs to another teacher.');
+            if (known === null || current.revision !== known) throw makeError('conflict', 'This assignment was published or changed somewhere else. Open it from Drafts on the original device, or save your work as a copy.');
+            if (current.status === 'archived') throw makeError('invalid', 'This assignment is archived. Restore it before publishing changes.');
+            if (current.contentFingerprint && current.contentFingerprint === records.record.contentFingerprint) {
+              throw makeError('conflict', 'This assignment has already been published. No duplicate was created.');
+            }
+            revision = current.revision + 1; status = current.status; firstPublishedAt = current.firstPublishedAt || now; createdAt = current.createdAt || createdAt;
+          } else if (known !== null) {
+            throw makeError('conflict', 'This assignment was deleted somewhere else, so the update was not published.');
           }
-          revision = current.revision + 1; status = current.status; firstPublishedAt = current.firstPublishedAt || now; createdAt = current.createdAt || createdAt;
-        } else if (known !== null) {
-          throw makeError('conflict', 'This assignment was deleted somewhere else, so the update was not published.');
-        }
-        outcome = { revision: revision, publishedAt: now, contentFingerprint: records.record.contentFingerprint };
-        tx.set(ref, Object.assign({}, records.record, { status: status, revision: revision, createdAt: createdAt, firstPublishedAt: firstPublishedAt, publishedAt: now, updatedAt: now }));
-        tx.set(kRef, Object.assign({}, records.key, { revision: revision, updatedAt: now }));
+          outcome = { revision: revision, publishedAt: now, contentFingerprint: records.record.contentFingerprint };
+          tx.set(ref, Object.assign({}, records.record, { status: status, revision: revision, createdAt: createdAt, firstPublishedAt: firstPublishedAt, publishedAt: now, updatedAt: now }));
+          tx.set(kRef, Object.assign({}, records.key, { revision: revision, updatedAt: now }));
+        });
       });
     }).then(function () { return outcome; });
   }
