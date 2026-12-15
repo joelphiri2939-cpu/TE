@@ -516,6 +516,7 @@
       useEffect(function () {
         if (!ready || !ta.current || !global.TMNotation) return undefined;
         global.TMNotation.enhance(ta.current);
+        const studio = ta.current.closest('.tma-studio'); if (studio) global.TMNotation.install(studio);
         return undefined;
       }, [ready]);
       useEffect(function () { if (ta.current && ta.current.__tmNotationRefresh) ta.current.__tmNotationRefresh(); }, [value]);
