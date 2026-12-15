@@ -169,3 +169,36 @@ body > .tma-host > .tma-studio{z-index:950}
 
 .tma-paperadd .tma-row{display:flex;gap:8px;align-items:center}.tma-paperadd input{flex:1;min-width:0}
 .tma-paperpick label{display:flex;gap:8px;align-items:center}
+
+/* Past-paper assignment studio: a dedicated guided sending workflow. */
+.tma-paper-studio{display:grid;gap:16px}
+.tma-paper-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px;border-radius:22px;background:#191a23;color:#fff}
+.tma-paper-hero-copy{display:grid;gap:7px;max-width:600px}
+.tma-paper-hero-copy h3{font-size:21px;color:#fff}
+.tma-paper-hero-copy p{color:#d4d5dc;font-size:13px}
+.tma-paper-kicker,.tma-paper-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:#b9ff66}
+.tma-paper-hero-icon{flex:none;width:64px;height:64px;border-radius:18px;background:#b9ff66;color:#191a23;display:grid;place-items:center;font-size:34px}
+.tma-paper-panel{display:grid;gap:15px;padding:20px;border:1px solid #d9d9de;border-radius:20px;background:#fff;box-shadow:0 3px 0 #191a23}
+.tma-paper-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.tma-paper-panel-head h3{font-size:16px}
+.tma-paper-panel-head p{margin-top:4px;color:#5d606c;font-size:12px}
+.tma-paper-step{flex:none;padding:5px 9px;border-radius:99px;background:#f3f3f3;color:#5d606c;font-size:10px;font-weight:800}
+.tma-paper-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:142px;padding:20px;border:1.5px dashed #858691;border-radius:16px;background:#f8f8f9;text-align:center;cursor:pointer}
+.tma-paper-upload-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#b9ff66;color:#191a23;font-size:25px}
+.tma-paper-drop small,.tma-paper-file-copy small{color:#5d606c;font-size:12px}
+.tma-paper-selected{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #b9ff66;border-radius:14px;background:#f7ffed}
+.tma-paper-file-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:#191a23;color:#b9ff66;font-size:10px;font-weight:900}
+.tma-paper-file-copy{flex:1;min-width:0;display:grid;gap:3px}
+.tma-paper-file-copy strong{overflow-wrap:anywhere;font-size:13px}
+.tma-paper-choices{display:grid;gap:8px}
+.tma-paper-choice{display:flex!important;align-items:center;gap:12px;padding:13px!important;border:1px solid #d9d9de!important;border-radius:14px!important;cursor:pointer}
+.tma-paper-choice.is-selected{border-color:#191a23!important;background:#f7ffed!important}
+.tma-paper-choice input{flex:none!important;width:18px!important;height:18px!important;min-height:18px!important}
+.tma-paper-choice-main{flex:1;min-width:0;display:grid;gap:3px}
+.tma-paper-choice-main strong{overflow-wrap:anywhere}
+.tma-paper-choice-main small{font-size:11px;color:#5d606c;font-weight:400}
+.tma-paper-radio{font-size:11px;font-weight:800;color:#5d606c}
+.tma-paper-choice.is-selected .tma-paper-radio{color:#3d7a00}
+.tma-paper-tip{padding:12px;border-radius:12px;background:#f3f3f3;color:#4b4d56;font-size:12px}
+.tma-paper-empty{padding:14px;border-radius:12px;background:#f3f3f3;color:#5d606c;font-size:13px}
+@media(max-width:560px){.tma-paper-hero{padding:17px}.tma-paper-hero-icon{width:48px;height:48px;font-size:26px}.tma-paper-panel{padding:15px}.tma-paper-selected{flex-wrap:wrap}.tma-paper-file-copy{flex-basis:calc(100% - 60px)}}
