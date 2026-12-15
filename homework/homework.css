@@ -204,3 +204,8 @@
 @media (prefers-reduced-motion: reduce) { #homework-root * { transition: none !important; animation: none !important; } }
 #homework-root .tmh-submission-layout { grid-template-columns: minmax(0, .8fr) minmax(0, 1.4fr); }
 @media (max-width: 900px) { #homework-root .tmh-submission-layout { grid-template-columns: 1fr; } }
+/* Teacher marking controls for questions with separately scored parts. */
+.tmh-part-marking{display:grid;gap:10px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:14px;background:#f8faff}
+.tmh-part-grade{display:grid;gap:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.tmh-part-grade-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.tmh-part-grade-head span{font-size:.8rem;color:var(--muted);font-weight:700}
