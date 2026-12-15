@@ -104,7 +104,7 @@
     editor.innerHTML=safeHTML(textarea.value).innerHTML;
     textarea.hidden=true;
     textarea.parentNode.insertBefore(editor,textarea);
-    function sync(){textarea.value=serialize(editor);textarea.dispatchEvent(new Event('input',{bubbles:true}));selectionSave(editor);}
+    function sync(){var value=serialize(editor);var setter=Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value');if(setter&&setter.set)setter.set.call(textarea,value);else textarea.value=value;textarea.dispatchEvent(new Event('input',{bubbles:true}));textarea.dispatchEvent(new Event('change',{bubbles:true}));selectionSave(editor);}
     editor.addEventListener('focus',function(){ACTIVE=editor;});
     editor.addEventListener('keyup',function(){selectionSave(editor);});
     editor.addEventListener('mouseup',function(){selectionSave(editor);});
