@@ -323,6 +323,7 @@
       id: draft.id, schemaVersion: SCHEMA, schoolId: me.schoolId, teacherId: me.teacherId,
       title: view.title, className: view.className, subject: view.subject, topic: view.topic,
       learningObjectives: view.learningObjectives, instructions: view.instructions, assessmentInstructions: view.assessmentInstructions,
+      paper: view.paper ? { attachmentId: view.paper.attachmentId, title: view.paper.title } : null, paperInstructions: view.paperInstructions || '',
       dueAt: new Date(view.dueAt).toISOString(), estimatedMinutes: Number(view.estimatedMinutes), allowLate: !!view.allowLate, lateNote: view.lateNote || '',
       totalMarks: view.totalMarks, questionCount: view.questions.length,
       questions: view.questions.map(function (q) {
