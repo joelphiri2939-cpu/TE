@@ -19,7 +19,7 @@
   'use strict';
 
   const MODULE = 'TeachMateHomeworkData';
-  const VERSION = '1.1.0';
+  const VERSION = '1.0.0';
   const SCHEMA = 1;
   const LIVE = ['published', 'closed', 'archived'];
   const TRANSITIONS = { published: ['closed', 'archived'], closed: ['published', 'archived'], archived: ['closed'] };
@@ -190,30 +190,7 @@
       if (!assignmentId || !studentId || !state.server || typeof state.server.getTeacherSubmission !== 'function') {
         throw makeError('invalid', 'The assignment and student are required.');
       }
-      return state.server.getTeacherSubmission(assignmentId, studentId).then(function (response) {
-        const detail = response && response.submission ? response.submission : response;
-        if (!detail) return detail;
-        detail.answerContent = detail.answerContent || {};
-        Object.keys(detail.answers || {}).forEach(function (key) {
-          const value = detail.answers[key];
-          const text = typeof value === 'string' ? value : value && typeof value.text === 'string' ? value.text : '';
-          if (text && !detail.answerContent[key]) detail.answerContent[key] = makeContentDocument(text);
-        });
-        detail.feedbackContent = detail.feedbackContent || makeContentDocument(detail.feedback || '');
-        detail.questionFeedbackContent = detail.questionFeedbackContent || {};
-        Object.keys(detail.questionFeedback || {}).forEach(function (key) {
-          if (!detail.questionFeedbackContent[key]) detail.questionFeedbackContent[key] = makeContentDocument(detail.questionFeedback[key]);
-        });
-        (detail.questions || []).forEach(function (question) {
-          if (!question.promptContent) question.promptContent = makeContentDocument(question.prompt || '');
-          if (!question.instructionsContent) question.instructionsContent = makeContentDocument(question.instructions || '');
-        });
-        (detail.markingGuide || []).forEach(function (question) {
-          if (!question.expectedAnswerContent) question.expectedAnswerContent = makeContentDocument(question.expectedAnswer || '');
-          if (!question.rubricContent) question.rubricContent = makeContentDocument(question.rubric || '');
-        });
-        return detail;
-      });
+      return state.server.getTeacherSubmission(assignmentId, studentId);
     });
   }
 
@@ -226,13 +203,6 @@
       if (!assignmentId || !studentId || !payload || !state.server || typeof state.server.saveTeacherMark !== 'function') {
         throw makeError('invalid', 'The assignment, student and marks are required.');
       }
-      payload = Object.assign({}, payload, {
-        feedbackContent: makeContentDocument(String(payload.feedback || '').trim()),
-        questionFeedbackContent: Object.keys(payload.questionFeedback || {}).reduce(function (out, key) {
-          if (String(payload.questionFeedback[key] || '').trim()) out[key] = makeContentDocument(String(payload.questionFeedback[key]).trim());
-          return out;
-        }, {})
-      });
       return state.server.saveTeacherMark(assignmentId, studentId, payload);
     });
   }
@@ -247,7 +217,6 @@
   };
   const getUnreadNotificationCount = function () { return notificationCall('getUnreadNotificationCount', 'getUnreadCount'); };
   const listNotifications = function (options) { return notificationCall('listNotifications', 'listNotifications', [options]); };
-  const getSubmissionPhotos = function (assignmentId, studentId, photoIds) { return notificationCall('getSubmissionPhotos', 'getSubmissionPhotos', [assignmentId, studentId, photoIds]); };
   const markNotificationRead = function (id) { return notificationCall('markNotificationRead', 'markNotificationRead', [id]); };
   const markAllNotificationsRead = function () { return notificationCall('markAllNotificationsRead', 'markAllNotificationsRead'); };
 
@@ -299,42 +268,11 @@
     else if (value && typeof value === 'object') Object.keys(value).forEach(function (k) { assertNoNestedArrays(value[k], path + '.' + k); });
   }
   const clean = function (value) { return JSON.parse(JSON.stringify(value)); };
-  function makeContentDocument(value) {
-    value = String(value == null ? '' : value);
-    if (global.TMMath && typeof global.TMMath.toStructured === 'function') return global.TMMath.toStructured(value);
-    return { schema: 'teachmate.rich-content', version: 1, blocks: [{ type: 'text', text: value }] };
-  }
-
 
   // Turns a validated local draft into: the learner-safe record, the teacher key, and the files to store.
   function prepare(draft, blobs) {
-    if (!global.TMMath || typeof global.TMMath.toStructured !== 'function') throw makeError('not_ready', 'The notation engine is still loading. Wait a moment and publish again.');
     const view = Authoring().toLearnerView(draft);
     const key = Authoring().toTeacherKey(draft);
-    const contentDocument = makeContentDocument;
-    view.contentVersion = 1;
-    view.titleContent = contentDocument(view.title);
-    view.topicContent = contentDocument(view.topic);
-    view.learningObjectivesContent = contentDocument(view.learningObjectives);
-    view.instructionsContent = contentDocument(view.instructions);
-    view.assessmentInstructionsContent = contentDocument(view.assessmentInstructions);
-    view.lateNoteContent = contentDocument(view.lateNote);
-    view.questions.forEach(function (question) {
-      question.promptContent = contentDocument(question.prompt || '');
-      question.instructionsContent = contentDocument(question.instructions || '');
-      if (Array.isArray(question.options)) question.optionsContent = question.options.map(contentDocument);
-      if (Array.isArray(question.left)) question.leftContent = question.left.map(contentDocument);
-      if (Array.isArray(question.right)) question.rightContent = question.right.map(contentDocument);
-      if (Array.isArray(question.items)) question.itemsContent = question.items.map(contentDocument);
-      if (question.unit) question.unitContent = contentDocument(question.unit);
-      if (Array.isArray(question.parts)) question.parts = question.parts.map(function (part) { return Object.assign({}, part, { labelContent: contentDocument(part.label || ''), unitContent: contentDocument(part.unit || '') }); });
-      question.contentVersion = 1;
-    });
-    key.contentVersion = 1;
-    key.questions.forEach(function (question) {
-      question.expectedAnswerContent = contentDocument(question.expectedAnswer || '');
-      question.rubricContent = contentDocument(question.rubric || '');
-    });
     const files = [];
     const add = function (kind, resourceId, name, blob) {
       return sha256(blob).then(function (hash) {
@@ -355,8 +293,7 @@
         // The original travels untouched unless covers or a crop must keep part of it from learners.
         return (redact ? Diagram().redactedBase(original, source) : Promise.resolve(original)).then(function (base) {
           const imageId = redact ? makeId() : source.imageId;
-          const imageExtension = base.type === 'image/jpeg' ? '.jpg' : base.type === 'image/webp' ? '.webp' : '.png';
-          return add('diagram-image', imageId, 'diagram-' + (i + 1) + imageExtension, base).then(function (hash) {
+          return add('diagram-image', imageId, 'diagram-' + (i + 1), base).then(function (hash) {
             const learner = Object.assign({}, q.diagram);
             delete learner.imageId;
             const pkg = {
@@ -386,22 +323,18 @@
       id: draft.id, schemaVersion: SCHEMA, schoolId: me.schoolId, teacherId: me.teacherId,
       title: view.title, className: view.className, subject: view.subject, topic: view.topic,
       learningObjectives: view.learningObjectives, instructions: view.instructions, assessmentInstructions: view.assessmentInstructions,
-      contentVersion: view.contentVersion, titleContent: view.titleContent, topicContent: view.topicContent,
-      learningObjectivesContent: view.learningObjectivesContent, instructionsContent: view.instructionsContent,
-      assessmentInstructionsContent: view.assessmentInstructionsContent,
       dueAt: new Date(view.dueAt).toISOString(), estimatedMinutes: Number(view.estimatedMinutes), allowLate: !!view.allowLate, lateNote: view.lateNote || '',
-      lateNoteContent: view.lateNoteContent, totalMarks: view.totalMarks, questionCount: view.questions.length,
+      totalMarks: view.totalMarks, questionCount: view.questions.length,
       questions: view.questions.map(function (q) {
         const item = Object.assign({}, q);
         if (item.media) item.media = item.media.map(function (m) { return { resource: m.id, name: m.name }; });
         return item;
       }),
       attachments: view.attachments.map(function (a) { return { resource: a.id, name: a.name, type: a.type, size: a.size }; }),
-      paper: view.paper ? { resource: view.paper.attachmentId, title: String(view.paper.title || '').slice(0, 120) } : null,
       resources: resources, publishId: publishId
     });
     const key = clean({
-      schemaVersion: SCHEMA, contentVersion: prepared.key.contentVersion, assignmentId: draft.id, schoolId: me.schoolId, teacherId: me.teacherId, publishId: publishId,
+      schemaVersion: SCHEMA, assignmentId: draft.id, schoolId: me.schoolId, teacherId: me.teacherId, publishId: publishId,
       questions: prepared.key.questions.map(function (q) {
         const item = Object.assign({}, q);
         if (item.teacherAnnotations) { item.teacherAnnotationsJson = JSON.stringify(item.teacherAnnotations); delete item.teacherAnnotations; } // Firestore forbids nested lists
@@ -693,7 +626,7 @@
     name: MODULE, version: VERSION,
     initialize: initialize, getStatus: getStatus, canPublish: canPublish,
     getAssignments: getAssignments, getAssignment: getAssignment, getTeacherSubmissions: getTeacherSubmissions, getTeacherSubmission: getTeacherSubmission, saveTeacherMark: saveTeacherMark, subscribeToAssignments: subscribeToAssignments,
-    getSubmissionPhotos: getSubmissionPhotos, getUnreadNotificationCount: getUnreadNotificationCount, listNotifications: listNotifications, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead,
+    getUnreadNotificationCount: getUnreadNotificationCount, listNotifications: listNotifications, markNotificationRead: markNotificationRead, markAllNotificationsRead: markAllNotificationsRead,
     publishAssignment: publishAssignment, updateAssignment: updateAssignment,
     changeAssignmentStatus: changeAssignmentStatus, archiveAssignment: archiveAssignment, deleteAssignment: deleteAssignment,
     uploadDiagramPackage: uploadDiagramPackage, getDiagramPackage: getDiagramPackage, getResource: getResource,

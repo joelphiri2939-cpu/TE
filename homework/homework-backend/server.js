@@ -22,8 +22,6 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { isDeepStrictEqual } = require('util');
-const Notation = require('../math/tm-math.js');
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
 const TYPES = {
@@ -91,8 +89,8 @@ const LIMITS_MARKING = { feedback: 5000, questionFeedback: 2000, reason: 500, an
 const PHOTO_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const PHOTO = { maxBytes: 3 * 1024 * 1024, perQuestion: 4, perAssignment: 16, types: /^image\/(jpeg|png|webp)$/, ttl: 600 };
 
-// An answer is a string, a number, a list, or {text, photos}. Inline notation uses the shared
-// readable notation markers and is compiled only in the clients; nothing is executed or rendered here.
+// An answer is a string, a number, a list, or {text, photos}. Nothing else is accepted, and nothing is ever executed or
+// rendered from it on the server: mathematics is LaTeX source text and is displayed by the apps with KaTeX (trust=false).
 function cleanAnswers(answers) {
   const out = {};
   for (const [k, v] of Object.entries(answers)) {
@@ -111,76 +109,6 @@ function cleanAnswers(answers) {
   return out;
 }
 const photoIdsIn = (answers) => Array.from(new Set(Object.values(answers).flatMap((v) => (v && typeof v === 'object' && !Array.isArray(v) && Array.isArray(v.photos) ? v.photos : []))));
-
-const CONTENT_SCHEMA = 'teachmate.rich-content';
-const CONTENT_VERSION = 1;
-function cleanContentDocument(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schema !== CONTENT_SCHEMA || value.version !== CONTENT_VERSION || !Array.isArray(value.blocks) || value.blocks.length > 2000) {
-    throw bad('Structured notation content is invalid or uses an unsupported version.');
-  }
-  let total = 0, nodeCount = 0;
-  function cleanNode(node, depth) {
-    if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 40 || ++nodeCount > 1600) throw bad('A notation expression is too complex.');
-    if (node.type === 'expression') {
-      if (node.version !== 1 || !Array.isArray(node.children) || node.children.length > 1600) throw bad('A notation expression is invalid.');
-      return { type: 'expression', version: 1, children: node.children.map((n) => cleanNode(n, depth + 1)) };
-    }
-    if (['number', 'operator', 'separator'].includes(node.type)) {
-      if (typeof node.value !== 'string' || node.value.length > 40) throw bad('A notation token is invalid.');
-      return { type: node.type, value: node.value };
-    }
-    if (node.type === 'symbol') {
-      if (typeof node.value !== 'string' || node.value.length > 40 || !['greek', 'chemical-element', 'chemical-formula', 'si-unit', 'identifier'].includes(node.category)) throw bad('A notation symbol is invalid.');
-      return { type: 'symbol', value: node.value, category: node.category };
-    }
-    if (node.type === 'group') {
-      if (!['(', '[', '{'].includes(node.bracket) || !Array.isArray(node.children)) throw bad('A notation group is invalid.');
-      return { type: 'group', bracket: node.bracket, children: node.children.map((n) => cleanNode(n, depth + 1)) };
-    }
-    if (node.type === 'fraction') {
-      if (!['(', '[', '{'].includes(node.bracket) || !Array.isArray(node.numerator) || !Array.isArray(node.denominator) || !node.numerator.length || !node.denominator.length) throw bad('A fraction is invalid.');
-      return { type: 'fraction', bracket: node.bracket, numerator: node.numerator.map((n) => cleanNode(n, depth + 1)), denominator: node.denominator.map((n) => cleanNode(n, depth + 1)) };
-    }
-    if (node.type === 'function') {
-      if (!['sqrt', 'matrix'].includes(node.name) || !Array.isArray(node.argument)) throw bad('A notation function is invalid.');
-      return { type: 'function', name: node.name, argument: node.argument.map((n) => cleanNode(n, depth + 1)), bracket: ['(', '[', '{'].includes(node.bracket) ? node.bracket : '(' };
-    }
-    if (node.type === 'superscript' || node.type === 'subscript') return { type: node.type, base: cleanNode(node.base, depth + 1), script: cleanNode(node.script, depth + 1) };
-    throw bad('A notation node type is not supported.');
-  }
-  const blocks = value.blocks.map((block) => {
-    if (!block || typeof block !== 'object' || Array.isArray(block)) throw bad('A content block is invalid.');
-    if (block.type === 'text') {
-      if (typeof block.text !== 'string') throw bad('A text block is invalid.');
-      total += block.text.length;
-      return { type: 'text', text: block.text };
-    }
-    if (block.type !== 'notation' || typeof block.source !== 'string' || !block.source.trim() || block.source.length > 3000 || !['teachmate-notation-v1', 'latex-legacy-v1'].includes(block.syntax)) throw bad('A notation block is invalid.');
-    total += block.source.length;
-    const out = { type: 'notation', syntax: block.syntax, source: block.source, display: block.display === true };
-    if (block.syntax === 'teachmate-notation-v1') {
-      out.ast = cleanNode(block.ast, 0);
-      let expected;
-      try { expected = Notation.toStructured('⟦' + block.source + '⟧').blocks[0].ast; }
-      catch (_) { throw bad('A notation source expression is invalid.'); }
-      if (!isDeepStrictEqual(out.ast, expected)) throw bad('The structured notation tree does not match its source expression.');
-    }
-    return out;
-  });
-  if (total > 30000) throw bad('Structured content is too long.');
-  return { schema: CONTENT_SCHEMA, version: CONTENT_VERSION, blocks };
-}
-function cleanContentMap(value, answers) {
-  if (value === undefined || value === null) return {};
-  if (typeof value !== 'object' || Array.isArray(value)) throw bad('The structured answer content is invalid.');
-  const out = {};
-  for (const [key, document] of Object.entries(value)) {
-    if (!QUESTION_INDEX.test(key) || !Object.prototype.hasOwnProperty.call(answers || {}, key)) throw bad('Structured content refers to an answer that does not exist.');
-    out[key] = cleanContentDocument(document);
-  }
-  return out;
-}
-
 
 function optionText(options, value) {
   const option = Array.isArray(options) ? options[Number(value)] : null;
@@ -263,11 +191,11 @@ function studentResult(r) {
     assignmentTitle: r.assignmentTitle || '', subject: r.subject || '', teacherName: r.teacherName || '',
     submittedAt: toIso(r.submittedAt), markedAt: toIso(r.markedAt), releasedAt: toIso(r.releasedAt), late: !!r.late,
     totalAwarded: r.totalAwarded, totalPossible: r.totalPossible, percentage: r.percentage,
-    overallFeedback: r.overallFeedback || '', overallFeedbackContent: r.overallFeedbackContent || null,
+    overallFeedback: r.overallFeedback || '',
     correction: r.correction ? { reason: r.correction.reason, correctedAt: toIso(r.releasedAt) } : null,
     questions: (r.questions || []).map((q) => ({
-      index: q.index, type: q.type, prompt: q.prompt, promptContent: q.promptContent || null, maxMarks: q.maxMarks, awarded: q.awarded,
-      answerText: q.answerText, answerContent: q.answerContent || null, feedback: q.feedback || '', feedbackContent: q.feedbackContent || null, modelAnswer: q.modelAnswer || null, modelAnswerContent: q.modelAnswerContent || null
+      index: q.index, type: q.type, prompt: q.prompt, maxMarks: q.maxMarks, awarded: q.awarded,
+      answerText: q.answerText, feedback: q.feedback || '', modelAnswer: q.modelAnswer || null
     }))
   };
 }
@@ -689,7 +617,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const a = await assignmentDoc(u.schoolId, req.params.assignmentId).get();
     if (!a.exists || !canReadAssignment(u, a.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
     const snap = await db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId).get();
-    res.json({ draft: snap.exists ? { ...snap.data(), id: snap.id, answerContent: snap.data().answerContent || {} } : null });
+    res.json({ draft: snap.exists ? { ...snap.data(), id: snap.id } : null });
   }));
 
   app.put('/homework/drafts/:assignmentId', requireUser, wrap(async (req, res) => {
@@ -698,7 +626,6 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     let answers = (req.body || {}).answers;
     if (!answers || typeof answers !== 'object' || Array.isArray(answers) || JSON.stringify(answers).length > 900 * 1024) throw bad('The answer draft is invalid or too large.');
     answers = cleanAnswers(answers);
-    const answerContent = cleanContentMap((req.body || {}).contentBlocks, answers);
     await assertOwnPhotos(u, req.params.assignmentId, photoIdsIn(answers), false);
     const aRef = assignmentDoc(u.schoolId, req.params.assignmentId);
     const dRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + req.params.assignmentId);
@@ -717,7 +644,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const revision = currentRevision + 1;
       tx.set(dRef, {
         assignmentId: req.params.assignmentId, studentId: u.studentId, uid: u.uid,
-        assignmentRevision: Number(assignmentRevision) || 0, answers, answerContent,
+        assignmentRevision: Number(assignmentRevision) || 0, answers,
         revision, updatedAt: admin.firestore.FieldValue.serverTimestamp()
       });
       return revision;
@@ -752,7 +679,6 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (Object.keys(answers).length > LIMITS_MARKING.answerKeys || Object.keys(answers).some((k) => !QUESTION_INDEX.test(k))) throw bad('The answers are invalid or too large.');
     if (Object.values(answers).some((v) => typeof v === 'string' && v.length > LIMITS_MARKING.answerText)) throw bad('One of your answers is too long.');
     answers = cleanAnswers(answers);
-    const answerContent = cleanContentMap((req.body || {}).contentBlocks, answers);
     await assertOwnPhotos(u, assignmentId, photoIdsIn(answers), true);   // only photos that were fully uploaded and checked can be handed in
     const aRef = assignmentDoc(u.schoolId, assignmentId);
     // One accepted submission per student per assignment. The assignment ID is
@@ -791,7 +717,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const receivedAt = admin.firestore.FieldValue.serverTimestamp();
       tx.create(sRef, {
         assignmentId, submissionId, studentId: u.studentId, uid: u.uid, schoolId: u.schoolId,
-        assignmentRevision: Number(assignmentRevision) || 0, answers, answerContent,
+        assignmentRevision: Number(assignmentRevision) || 0, answers,
         status: 'submitted', late, receivedAt, receivedAtMs: now()
       });
       tx.create(indexRef, {
@@ -932,8 +858,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     res.json({ submission: {
       assignmentId: x.assignmentId, submissionId: x.submissionId, studentId: x.studentId,
       officialStudentId: student.officialStudentId || '', studentName: student.studentName || 'Student', className: student.className || '',
-      assignmentRevision: x.assignmentRevision, answers: x.answers || {}, answerContent: x.answerContent || {},
-      feedbackContent: x.feedbackContent || null, questionFeedbackContent: x.questionFeedbackContent || {},
+      assignmentRevision: x.assignmentRevision, answers: x.answers || {},
       marksByQuestion: x.marksByQuestion || {}, questionFeedback: x.questionFeedback || {}, shareModelAnswers: !!x.shareModelAnswers,
       score, totalMarks: totalPossible, percentage: score !== null && totalPossible > 0 ? round2(score / totalPossible * 100) : null,
       feedback: x.feedback || '', feedbackReleased: released,
@@ -989,8 +914,6 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if (!(totalPossible > 0)) throw new HttpError(409, 'no_marks', 'This assignment has no marks to award, so it cannot be marked.');
     const cleanMarks = parseMarks(body.marksByQuestion, guide);
     const cleanFeedback = parseQuestionFeedback(body.questionFeedback, guide);
-    const feedbackContent = body.feedbackContent ? cleanContentDocument(body.feedbackContent) : null;
-    const questionFeedbackContent = cleanContentMap(body.questionFeedbackContent, cleanFeedback);
     const complete = guide.every((q, i) => Object.prototype.hasOwnProperty.call(cleanMarks, String(i)));
     if (releaseFeedback && !complete) throw new HttpError(409, 'incomplete', 'Mark every question before releasing feedback to the student.');
     const markedCount = Object.keys(cleanMarks).length;
@@ -1039,7 +962,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const details = { changes: changes.slice(0, LIMITS_MARKING.audit), feedbackChanged: JSON.stringify(cur.questionFeedback || {}) !== JSON.stringify(cleanFeedback) || (cur.feedback || '') !== overall };
 
       const patch = {
-        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, questionFeedbackContent, shareModelAnswers, feedback: overall, feedbackContent,
+        marksByQuestion: cleanMarks, questionFeedback: cleanFeedback, shareModelAnswers, feedback: overall,
         score, percentage, totalPossible, marked: markedCount > 0, markingStatus: complete ? 'complete' : 'in_progress',
         markVersion: newVersion, contentHash: hash, markedBy: u.uid, markedAt: serverTime
       };
@@ -1078,16 +1001,16 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         assignmentTitle: String(assignment.title || ''), subject: String(assignment.subject || ''), assignmentRevision: Number(cur.assignmentRevision) || 0,
         teacherId: assignment.teacherId, teacherName: u.name || '', markedBy: u.uid, markedAt: serverTime, releasedAt: serverTime,
         submittedAt: cur.receivedAt || null, late: !!cur.late,
-        totalAwarded: score, totalPossible, percentage, overallFeedback: overall, overallFeedbackContent: feedbackContent, contentHash: hash,
+        totalAwarded: score, totalPossible, percentage, overallFeedback: overall, contentHash: hash,
         previousVersion: releasedVersion || null, correction: isCorrection ? { reason, by: u.uid } : null,
         questions: guide.map((g, i) => {
           const q = (Array.isArray(assignment.questions) ? assignment.questions[i] : null) || {};
           const item = {
-            index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000), promptContent: q.promptContent || null,
-            maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]), answerContent: cur.answerContent && cur.answerContent[String(i)] || null,
-            feedback: cleanFeedback[String(i)] || '', feedbackContent: questionFeedbackContent[String(i)] || null
+            index: i, type: String(q.type || ''), prompt: String(q.prompt || q.text || q.question || q.title || '').slice(0, 4000),
+            maxMarks: Number(g.marks) || 0, awarded: cleanMarks[String(i)], answerText: readableAnswer(q, cur.answers && cur.answers[String(i)]),
+            feedback: cleanFeedback[String(i)] || ''
           };
-          if (shareModelAnswers && g.expectedAnswer) { item.modelAnswer = String(g.expectedAnswer).slice(0, 4000); item.modelAnswerContent = g.expectedAnswerContent || null; }
+          if (shareModelAnswers && g.expectedAnswer) item.modelAnswer = String(g.expectedAnswer).slice(0, 4000);
           return item;
         })
       };

@@ -12,20 +12,7 @@
   'use strict';
 
   const MODULE_NAME = 'TeachMateHomework';
-    /* ── mathematics: one shared layer (math/tm-math.js), loaded next to this file ── */
-  const MATH_SRC = (function () {
-    try { const s = global.document.currentScript; return s && s.src ? s.src.slice(0, s.src.lastIndexOf('/') + 1) + 'math/tm-math.js' : ''; } catch (e) { return ''; }
-  })();
-  (function loadMath() {
-    try {
-      if (global.TMMath || !MATH_SRC || global.document.getElementById('tmm-script')) return;
-      const s = global.document.createElement('script');
-      s.id = 'tmm-script'; s.src = MATH_SRC; s.async = true;
-      global.document.head.appendChild(s);
-    } catch (e) { /* equations then simply show as text */ }
-  })();
-
-  const MODULE_VERSION = '1.5.0';
+  const MODULE_VERSION = '1.4.0';
   const ERROR_PREFIX = '[TeachMate Homework]';
 
   if (!global || !global.document) {
@@ -224,40 +211,6 @@
       const STATUS_LABEL = { published: 'Published', closed: 'Closed', archived: 'Archived' };
 
       // ───────────── Illustration, notification bell and marking workspace ─────────────
-      /* ── mathematics components (plain text is the fallback while the maths layer loads) ── */
-      function useMathReady() {
-        const st = useState(!!global.TMMath), ready = st[0], setReady = st[1];
-        useEffect(function () {
-          if (global.TMMath) { setReady(true); return undefined; }
-          const on = function () { setReady(true); };
-          global.addEventListener('tmmath-ready', on);
-          return function () { global.removeEventListener('tmmath-ready', on); };
-        }, []);
-        return ready;
-      }
-      function MathText(props) {
-        const ready = useMathReady(), ref = React.useRef(null), value = props.text == null ? '' : String(props.text);
-        useEffect(function () {
-          const node = ref.current; if (!node) return;
-          if (ready && global.TMMath) {
-            try {
-              if (props.content && global.TMMath.renderStructured) global.TMMath.renderStructured(node, props.content);
-              else global.TMMath.renderInto(node, value);
-            } catch (error) { global.TMMath.renderInto(node, value); }
-          } else node.textContent = value;
-        }, [ready, value, props.content]);
-        return React.createElement(props.tag || 'div', { ref: ref, className: 'tmm' + (props.className ? ' ' + props.className : '') });
-      }
-      function MathField(props) {
-        const ready = useMathReady(), ta = React.useRef(null), mount = React.useRef(null), value = props.value;
-        useEffect(function () {
-          if (!ready || !ta.current || !mount.current || !global.TMMath) return undefined;
-          return global.TMMath.enhance(ta.current, { mount: mount.current });
-        }, [ready]);
-        useEffect(function () { if (ta.current && ta.current.__tmmRefresh) ta.current.__tmmRefresh(); }, [value]);
-        return html`<${React.Fragment}><textarea ref=${ta} id=${props.id} className=${props.className} rows=${props.rows} maxLength=${props.maxLength} value=${value} placeholder=${props.placeholder} onChange=${props.onChange}></textarea><div ref=${mount}></div><//>`;
-      }
-
       function HeroArt() {
         return html`<svg className="tmh-hero-art" viewBox="0 0 280 170" role="img" aria-label="Books, a pencil and a marked worksheet" focusable="false">
           <circle cx="212" cy="46" r="30" fill="#ff7a3d"/>
@@ -286,20 +239,11 @@
             if (global.document.hidden) return;
             data.getUnreadNotificationCount().then(function (r) { if (alive) setUnread(Number(r && r.unreadCount) || 0); }).catch(function () { /* the badge is a convenience; ignore */ });
           };
-          // Slow, jittered polling that backs off after errors: thousands of open apps must not hit the server in step.
-          let delay = 180000, timer = 0;
-          const schedule = function () { timer = global.setTimeout(tick, delay * (0.8 + Math.random() * 0.4)); };
-          const tick = function () {
-            if (!alive) return;
-            if (global.document.hidden) { schedule(); return; }
-            data.getUnreadNotificationCount().then(function (r) { delay = 180000; if (alive) setUnread(Number(r && r.unreadCount) || 0); })
-              .catch(function () { delay = Math.min(delay * 2, 900000); }).then(function () { if (alive) schedule(); });
-          };
           poll();
-          schedule();
+          const timer = global.setInterval(poll, 60000);
           const onVisible = function () { if (!global.document.hidden) poll(); };
           global.document.addEventListener('visibilitychange', onVisible);
-          return function () { alive = false; global.clearTimeout(timer); global.document.removeEventListener('visibilitychange', onVisible); };
+          return function () { alive = false; global.clearInterval(timer); global.document.removeEventListener('visibilitychange', onVisible); };
         }, []);
         function load() {
           setList(function (l) { return Object.assign({}, l, { loading: true, error: '' }); });
@@ -350,7 +294,6 @@
       };
       function readableAnswer(q, answer) {
         if (answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && !answer.length)) return '';
-        if (answer && typeof answer === 'object' && !Array.isArray(answer) && ('text' in answer || 'photos' in answer)) return typeof answer.text === 'string' ? answer.text : '';
         if (!q) return typeof answer === 'string' ? answer : JSON.stringify(answer);
         if (q.type === 'multiple_choice') return optionLabel(q.options, answer);
         if (q.type === 'multiple_select' && Array.isArray(answer)) return answer.map(function (v) { return optionLabel(q.options, v); }).join(', ');
@@ -360,29 +303,6 @@
           return (left && typeof left === 'object' ? (left.text || left.label || '') : String(left || '')) + ' → ' + optionLabel(q.right || q.options, v);
         }).join(' · ');
         return typeof answer === 'string' ? answer : JSON.stringify(answer);
-      }
-      const photoIdsOf = function (answer) { return answer && typeof answer === 'object' && Array.isArray(answer.photos) ? answer.photos.slice(0, 4) : []; };
-      // Handwritten work: pictures are fetched only when the teacher asks, through short-lived signed links.
-      function HandwrittenWork(props) {
-        const st = useState({ open: false, loading: false, error: '', urls: {} }); const s = st[0], setS = st[1];
-        const zoomState = useState(''); const zoom = zoomState[0], setZoom = zoomState[1];
-        function show() {
-          if (s.open) { setS(Object.assign({}, s, { open: false })); return; }
-          setS(Object.assign({}, s, { open: true, loading: true, error: '' }));
-          data.getSubmissionPhotos(props.assignmentId, props.studentId, props.ids).then(function (r) {
-            setS({ open: true, loading: false, error: '', urls: (r && r.urls) || {} });
-          }).catch(function (e) { setS({ open: true, loading: false, error: e && e.message ? e.message : 'The pictures could not be loaded.', urls: {} }); });
-        }
-        return html`<div className="tmh-hand">
-          <button type="button" className="tmh-btn tmh-btn-ghost" onClick=${show}>${s.open ? 'Hide' : 'Show'} handwritten work (${props.ids.length})</button>
-          ${s.open && s.loading ? html`<p className="tmh-field-hint">Loading pictures…</p>` : null}
-          ${s.open && s.error ? html`<p className="tmh-field-error" role="alert">${s.error}</p>` : null}
-          ${s.open && !s.loading ? html`<div className="tmh-hand-grid">${props.ids.map(function (id) {
-            const u = s.urls[id] && s.urls[id].url;
-            return u ? html`<button type="button" key=${id} className="tmh-hand-thumb" onClick=${function () { setZoom(u); }}><img src=${u} alt="Student handwritten work" loading="lazy"/></button>` : html`<span key=${id} className="tmh-field-hint">A picture is not available.</span>`;
-          })}</div>` : null}
-          ${zoom ? html`<div className="tmh-hand-zoom" role="dialog" aria-label="Handwritten work" onClick=${function () { setZoom(''); }}><img src=${zoom} alt="Student handwritten work, enlarged"/><button type="button" className="tmh-btn" onClick=${function () { setZoom(''); }}>Close</button></div>` : null}
-        </div>`;
       }
       const newRequestId = function () {
         try { return 'rel_' + global.crypto.randomUUID().replace(/-/g, ''); } catch (e) { return 'rel_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); }
@@ -464,28 +384,26 @@
               const shown = readableAnswer(q, detail.answers ? detail.answers[key] : undefined);
               return html`<article className=${'tmh-q' + (errors[key] ? ' has-error' : '')} key=${key}>
                 <div className="tmh-q-head"><span className="tmh-q-no">Q${index + 1}</span><span className="tmh-q-type">${q && q.type ? String(q.type).replace(/_/g, ' ') : 'question'}</span><span className="tmh-q-max">${max} ${max === 1 ? 'mark' : 'marks'}</span></div>
-                <${MathText} tag="div" className="tmh-q-prompt" text=${q ? (q.prompt || q.text || q.question || q.title || '') : ''} content=${q && q.promptContent}/>
+                <p className="tmh-q-prompt">${q ? (q.prompt || q.text || q.question || q.title || '') : ''}</p>
                 <div className="tmh-q-label">Student answer</div>
-                ${q && q.paperRef ? html`<div className="tmh-field-hint">Past paper question ${q.paperRef}</div>` : null}
-                ${shown ? html`<${MathText} tag="div" className="tmh-answer-value" text=${shown} content=${detail.answerContent && detail.answerContent[key]}/>` : (photoIdsOf(detail.answers && detail.answers[key]).length ? null : html`<div className="tmh-answer-value is-empty">No answer supplied</div>`)}
-                ${photoIdsOf(detail.answers && detail.answers[key]).length ? html`<${HandwrittenWork} assignmentId=${detail.assignmentId || props.assignmentId} studentId=${detail.studentId || props.studentId} ids=${photoIdsOf(detail.answers[key])}/>` : null}
+                <div className=${'tmh-answer-value' + (shown ? '' : ' is-empty')}>${shown || 'No answer supplied'}</div>
                 ${g.expectedAnswer || g.rubric ? html`<details className="tmh-q-guide"><summary>Marking guide (only you can see this)</summary>
-                  ${g.expectedAnswer ? html`<div><strong>Expected answer:</strong> <${MathText} tag="div" text=${g.expectedAnswer} content=${g.expectedAnswerContent}/></div>` : null}
-                  ${g.rubric ? html`<div><strong>Rubric:</strong> <${MathText} tag="div" text=${g.rubric} content=${g.rubricContent}/></div>` : null}</details>` : null}
+                  ${g.expectedAnswer ? html`<p><strong>Expected answer:</strong> ${g.expectedAnswer}</p>` : null}
+                  ${g.rubric ? html`<p><strong>Rubric:</strong> ${g.rubric}</p>` : null}</details>` : null}
                 <div className="tmh-q-grade">
                   <div><label className="tmh-mark-label" for=${'tmh-m-' + key}>Marks (0–${max})</label>
                     <input id=${'tmh-m-' + key} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[key] ? 'true' : 'false'} value=${marks[key] == null ? '' : marks[key]}
                       onChange=${function (e) { const v = e.target.value; edit(function () { setMarks(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="–"/>
                     ${errors[key] ? html`<p className="tmh-field-error" role="alert">${errors[key]}</p>` : html`<p className="tmh-field-hint">Leave blank if not yet marked. Blank is not zero.</p>`}</div>
                   <div><label className="tmh-mark-label" for=${'tmh-f-' + key}>Feedback on this question</label>
-                    <${MathField} id=${'tmh-f-' + key} className="tmh-mark-feedback" rows="2" maxLength="1000" value=${qfb[key] || ''}
-                      onChange=${function (e) { const v = e.target.value; edit(function () { setQfb(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="Optional"/></div>
+                    <textarea id=${'tmh-f-' + key} className="tmh-mark-feedback" rows="2" maxLength="1000" value=${qfb[key] || ''}
+                      onChange=${function (e) { const v = e.target.value; edit(function () { setQfb(function (o) { return Object.assign({}, o, { [key]: v }); }); }); }} placeholder="Optional"></textarea></div>
                 </div>
               </article>`;
             })}
           </div>
           <label className="tmh-mark-label" for="tmh-overall">Overall feedback</label>
-          <${MathField} id="tmh-overall" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${overall} onChange=${function (e) { const v = e.target.value; edit(function () { setOverall(v); }); }} placeholder="A short, encouraging summary of what went well and what to improve."/>
+          <textarea id="tmh-overall" className="tmh-mark-feedback" rows="4" maxLength="5000" value=${overall} onChange=${function (e) { const v = e.target.value; edit(function () { setOverall(v); }); }} placeholder="A short, encouraging summary of what went well and what to improve."></textarea>
           <label className="tmh-check"><input type="checkbox" checked=${share} onChange=${function (e) { const v = e.target.checked; edit(function () { setShare(v); }); }}/> <span>Show the model answers to the student when released</span></label>
           ${msg ? html`<div className=${'tmh-notice tmh-notice-' + msg.kind} role="alert">${msg.text}${msg.conflict ? html` <button type="button" className="tmh-link" onClick=${props.onReload}>Reload latest</button>` : null}</div>` : null}
           ${reason.open ? html`<div className="tmh-reason">

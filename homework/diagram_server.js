@@ -102,11 +102,6 @@
         return call('GET', '/homework/notifications?limit=' + encodeURIComponent(options.limit || 30) +
           (options.cursor ? '&cursor=' + encodeURIComponent(options.cursor) : ''));
       },
-      // Signed, short-lived links to the pictures a student attached. Only for handed-in work.
-      getSubmissionPhotos: function (assignmentId, studentId, photoIds) {
-        return call('POST', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
-          '/submissions/' + encodeURIComponent(studentId) + '/photos', { photoIds: photoIds });
-      },
       markNotificationRead: function (id) { return call('POST', '/homework/notifications/' + encodeURIComponent(id) + '/read', {}); },
       markAllNotificationsRead: function () { return call('POST', '/homework/notifications/read-all', {}); },
 
