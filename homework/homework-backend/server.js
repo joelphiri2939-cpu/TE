@@ -181,6 +181,9 @@ function parsePartMarks(value, guide) {
       if (!Number.isFinite(maximum) || mark > maximum) throw bad('A sub-question mark cannot exceed its allocated maximum of ' + maximum + '.');
       row[String(Number(rawPart))] = round2(mark);
     }
+    const partTotal = Object.values(row).reduce((sum, mark) => sum + mark, 0);
+    const questionMaximum = Number(guide[Number(rawQuestion)].marks);
+    if (!Number.isFinite(questionMaximum) || partTotal > questionMaximum) throw bad('The awarded marks for question ' + (Number(rawQuestion) + 1) + ' cannot exceed ' + questionMaximum + '.');
     clean[String(Number(rawQuestion))] = row;
   }
   return clean;
