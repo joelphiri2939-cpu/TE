@@ -259,6 +259,7 @@
       title: s.title || '', className: s.className || '', subject: s.subject || '', topic: s.topic || '',
       learningObjectives: s.learningObjectives || '', instructions: s.instructions || '',
       assessmentInstructions: s.assessmentInstructions || '',
+      paperInstructions: s.paperInstructions || '',
       dueAt: s.dueAt || '',
       estimatedMinutes: s.estimatedMinutes === undefined ? 30 : s.estimatedMinutes,
       allowLate: !!s.allowLate, lateNote: s.lateNote || '',
@@ -418,7 +419,7 @@
   function toLearnerView(source) {
     const draft = normalizeDraft(source, source);
     const view = {};
-    ['title', 'className', 'subject', 'topic', 'learningObjectives', 'instructions', 'assessmentInstructions', 'dueAt', 'estimatedMinutes', 'allowLate', 'lateNote']
+    ['title', 'className', 'subject', 'topic', 'learningObjectives', 'instructions', 'assessmentInstructions', 'paperInstructions', 'dueAt', 'estimatedMinutes', 'allowLate', 'lateNote']
       .forEach(function (k) { view[k] = draft[k]; });
     view.totalMarks = totalMarks(draft);
     view.attachments = draft.attachments.map(function (a) { return { id: a.id, name: a.name, type: a.type, size: a.size }; });
@@ -1237,44 +1238,83 @@
             button('+ Add question', function () { setPicker(true); }, 'lime')
           ));
       } else if (section === 'materials') {
-        content = h('div', null,
-          h(Heading, { title: 'Learning materials', note: 'Reference notes, diagrams and supporting documents.' }),
-          h('div', { className: 'tma-card tma-stack' },
-            h(FilePick, { className: 'tma-upload', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf,.doc,.docx', onFiles: addMaterials },
-              h('span', { className: 'tma-upload-icon' }, '+'), h('strong', null, adding ? 'Adding file…' : 'Add files or images'), h('small', null, 'PDF, Word and images · 15 MB per file · 30 MB total')),
-            h('p', { className: 'tma-hint' }, (fileBytes(draft) / 1048576).toFixed(1) + ' MB of 30 MB used'),
-            fieldError('attachments') ? h('p', { className: 'tma-error' }, fieldError('attachments')) : null,
-            draft.attachments.map(function (a) {
-              return h(FileRow, {
-                key: a.id, file: a, blob: blobs.current[a.id],
-                onRemove: function () {
-                  const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle, beforeQuestions = draft.questions;
-                  const questions = beforePaper === a.id
-                    ? draft.questions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); })
-                    : draft.questions;
-                  set({ attachments: before.filter(function (x) { return x.id !== a.id; }), paperId: beforePaper === a.id ? '' : beforePaper, questions: questions });
-                  setToast({ message: a.name + ' removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle, questions: beforeQuestions }); } });
-                }
-              });
-            }),
-            draft.attachments.filter(function (a) { return /^(application\/pdf|image\/(jpeg|png))$/i.test(a.type || ''); }).length ? h('div', { className: 'tma-card tma-stack tma-paperpick' },
-              h('strong', null, 'Past paper'),
-              h('p', { className: 'tma-hint' }, 'Pick the file that is the examination paper. It is shown to students exactly as uploaded (nothing is converted to text).'),
-              draft.attachments.filter(function (a) { return /^(application\/pdf|image\/)/i.test(a.type || ''); }).map(function (a) {
-                return h('label', { className: 'tma-check', key: a.id }, h('input', { type: 'radio', name: 'tma-paper', checked: draft.paperId === a.id, onChange: function () {
+        const paperFiles = draft.attachments.filter(function (a) { return /^(application\/pdf|image\/(jpeg|png))$/i.test(a.type || ''); });
+        const selectedPaper = draft.attachments.find(function (a) { return a.id === draft.paperId; });
+        content = h('div', { className: 'tma-paper-studio' },
+          h(Heading, { title: 'Past paper & resources', note: 'Prepare the paper students will work from, then attach any supporting learning materials.' }),
+          h('section', { className: 'tma-paper-hero' },
+            h('div', { className: 'tma-paper-hero-copy' },
+              h('span', { className: 'tma-paper-kicker' }, 'PAST PAPER ASSIGNMENT'),
+              h('h3', null, 'Send an actual examination paper'),
+              h('p', null, 'Upload the original PDF or image. Students will be able to open it beside their answer workspace, zoom in, and return to their saved work.')),
+            h('div', { className: 'tma-paper-hero-icon', 'aria-hidden': 'true' }, '▤')
+          ),
+          h('section', { className: 'tma-paper-panel' },
+            h('div', { className: 'tma-paper-panel-head' },
+              h('div', null, h('h3', null, '1. Upload your past paper'), h('p', null, 'PDF, JPG or PNG · maximum 15 MB per file')),
+              h('span', { className: 'tma-paper-step' }, '01')),
+            h(FilePick, { className: 'tma-paper-drop', accept: 'application/pdf,image/jpeg,image/png', onFiles: addMaterials },
+              h('span', { className: 'tma-paper-upload-icon' }, '+'),
+              h('strong', null, adding ? 'Adding paper…' : 'Choose past paper'),
+              h('small', null, 'Select a file from this device')),
+            selectedPaper ? h('div', { className: 'tma-paper-selected' },
+              h('span', { className: 'tma-paper-file-icon' }, selectedPaper.type === 'application/pdf' ? 'PDF' : 'IMG'),
+              h('div', { className: 'tma-paper-file-copy' }, h('strong', null, selectedPaper.name), h('small', null, (selectedPaper.size / 1048576).toFixed(2) + ' MB · Selected as student paper')),
+              button('Change', function () { set({ paperId: '' }); }, 'light'),
+              button('Remove', function () {
+                const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle, beforeQuestions = draft.questions;
+                const questions = beforeQuestions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); });
+                set({ attachments: before.filter(function (a) { return a.id !== beforePaper; }), paperId: '', paperTitle: '', questions: questions });
+                setToast({ message: 'Past paper removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle, questions: beforeQuestions }); } });
+              }, 'ghost')
+            ) : h('p', { className: 'tma-paper-empty' }, 'No past paper selected yet. Upload a PDF or image to begin.')
+          ),
+          paperFiles.length ? h('section', { className: 'tma-paper-panel' },
+            h('div', { className: 'tma-paper-panel-head' },
+              h('div', null, h('h3', null, '2. Select the paper to send'), h('p', null, 'Choose which uploaded PDF or image students should open.')),
+              h('span', { className: 'tma-paper-step' }, '02')),
+            h('div', { className: 'tma-paper-choices' }, paperFiles.map(function (a) {
+              return h('label', { className: 'tma-paper-choice' + (draft.paperId === a.id ? ' is-selected' : ''), key: a.id },
+                h('input', { type: 'radio', name: 'tma-paper-choice', checked: draft.paperId === a.id, onChange: function () {
                   const questions = draft.questions.slice();
                   if (!questions.some(function (q) { return q.type === 'paper_question'; })) {
                     const response = makeQuestion('paper_question');
                     response.prompt = 'Write your answers to the questions specified in the assignment instructions.';
-                    response.paperAuto = true;
-                    questions.push(response);
+                    response.paperAuto = true; questions.push(response);
                   }
-                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\\.[^.]+$/, ''), questions: questions });
-                } }), ' This is the past paper: ' + a.name);
-              }),
-              draft.paperId ? h(Field, { label: 'Paper title shown to students' }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })) : null,
-              draft.paperId ? button('Stop using a past paper', function () { const questions = draft.questions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); }); set({ paperId: '', paperTitle: '', questions: questions }); }, 'ghost') : null) : null
-          ));
+                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\\.[^.]+$/, '') });
+                } }),
+                h('span', { className: 'tma-paper-choice-main' }, h('strong', null, a.name), h('small', null, a.type === 'application/pdf' ? 'PDF document' : 'Image document')),
+                h('span', { className: 'tma-paper-radio' }, draft.paperId === a.id ? 'Selected' : 'Select')
+              );
+            }))
+          ) : null,
+          draft.paperId ? h('section', { className: 'tma-paper-panel' },
+            h('div', { className: 'tma-paper-panel-head' },
+              h('div', null, h('h3', null, '3. Give students their instructions'), h('p', null, 'These instructions appear with the paper in TeachMate Office.')),
+              h('span', { className: 'tma-paper-step' }, '03')),
+            h(Field, { label: 'Paper title shown to students', required: true }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })),
+            h(Field, { label: 'What must students answer?', required: true, hint: 'Be precise. Example: Answer questions 1(a), 2(b) and 4. Show all your working.' },
+              area(draft.paperInstructions, function (v) { set({ paperInstructions: v }); }, { rows: 5, maxLength: 5000, placeholder: 'Write the exact questions to answer and any special instructions…' })),
+            h('div', { className: 'tma-paper-tip' }, 'Students will see these instructions before opening the paper. Their answers will be saved separately from the original document.')
+          ) : null,
+          h('section', { className: 'tma-paper-panel tma-materials-panel' },
+            h('div', { className: 'tma-paper-panel-head' },
+              h('div', null, h('h3', null, 'Supporting learning materials'), h('p', null, 'Optional notes, diagrams and reference documents.')),
+              h('span', { className: 'tma-paper-step' }, 'OPTIONAL')),
+            h(FilePick, { className: 'tma-upload', multiple: true, accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf,.doc,.docx', onFiles: addMaterials },
+              h('span', { className: 'tma-upload-icon' }, '+'), h('strong', null, adding ? 'Adding files…' : 'Add supporting files'), h('small', null, 'PDF, Word and images · 15 MB per file · 30 MB total')),
+            h('p', { className: 'tma-hint' }, (fileBytes(draft) / 1048576).toFixed(1) + ' MB of 30 MB used'),
+            fieldError('attachments') ? h('p', { className: 'tma-error' }, fieldError('attachments')) : null,
+            draft.attachments.filter(function (a) { return a.id !== draft.paperId; }).map(function (a) {
+              return h(FileRow, { key: a.id, file: a, blob: blobs.current[a.id], onRemove: function () {
+                const before = draft.attachments;
+                set({ attachments: before.filter(function (x) { return x.id !== a.id; }) });
+                setToast({ message: a.name + ' removed', undo: function () { set({ attachments: before }); } });
+              } });
+            })
+          )
+        );
       } else if (section === 'settings') {
         content = h('div', null,
           h(Heading, { title: 'Assessment settings', note: 'Timing, late work and extra rules.' }),
