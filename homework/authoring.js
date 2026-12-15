@@ -314,13 +314,12 @@
       const options = filled(q.options);
       const has = function (id) { return options.some(function (o) { return o.id === id; }); };
       need(options.length >= 2, 'Provide at least two answer options.');
-      if (q.type === 'multiple_choice') need(has(q.correctOptionId), 'Select the expected answer.');
-      else need(q.correctOptionIds.some(has), 'Tick at least one correct answer.');
+      // Correct answer selection is optional; teachers may mark manually.
     }
-    if (q.type === 'true_false') need(q.expectedAnswer === 'true' || q.expectedAnswer === 'false', 'Choose True or False as the expected answer.');
-    if (q.type === 'fill_blank') need(text(q.expectedAnswer), 'Add the expected answer.');
+    // Expected answers are optional for every question type.
+    // Fill-in-the-blank expected answers are optional.
     if (q.type === 'numerical') {
-      need(isNumber(q.expectedAnswer), 'Enter the expected value as a number.');
+      // Numerical expected values are optional; manual marking remains available.
       need(text(q.tolerance) === '' || (isNumber(q.tolerance) && Number(String(q.tolerance).replace(',', '.')) >= 0), 'Tolerance must be zero or more.');
     }
     if (q.type === 'matching') {
@@ -505,7 +504,7 @@
       const textarea = Object.assign({}, props.textarea, { ref: ta, 'data-tm-notation': 'true' });
       useEffect(function () {
         if (!ready || !ta.current || !global.TMNotation) return undefined;
-        global.TMNotation.enhance(ta.current);
+        global.TMNotation.enhance(ta.current, function(value){if(typeof props.textarea.onChange==='function')props.textarea.onChange({target:{value:value},currentTarget:{value:value}});});
         const studio = ta.current.closest('.tma-studio'); if (studio) global.TMNotation.install(studio);
         return undefined;
       }, [ready]);
@@ -638,7 +637,7 @@
             measure ? icon('Remove measurement', '×', function () { patch({ parts: q.parts.filter(function (x) { return x.id !== p.id; }) }); }) : null
           ),
           h('div', { className: 'tma-grid' },
-            h(Field, { label: 'Expected answer', required: true }, input(p.answer, function (v) { set({ answer: v }); })),
+            h(Field, { label: 'Expected answer (teacher only)' }, input(p.answer, function (v) { set({ answer: v }); })),
             h(Field, { label: 'Marks', required: true }, input(p.marks, function (v) { set({ marks: v }); }, { type: 'number', min: 0.5, step: 0.5, inputMode: 'decimal' })),
             measure ? h(Field, { label: 'Tolerance (±)' }, input(p.tolerance, function (v) { set({ tolerance: v }); }, { inputMode: 'decimal' })) : null,
             measure ? h(Field, { label: 'Unit' }, input(p.unit, function (v) { set({ unit: v }); }, { placeholder: 'cm, °, V…' })) : null,
@@ -698,18 +697,18 @@
       const autoMarks = q.type === 'diagram' && ['identify', 'label', 'measure'].indexOf(q.mode) >= 0;
       let body = null;
       if (q.type === 'multiple_choice' || q.type === 'multiple_select') body = choiceEditor(q, patch);
-      if (q.type === 'true_false') body = h(Field, { label: 'Expected answer (teacher only)', required: true },
+      if (q.type === 'true_false') body = h(Field, { label: 'Expected answer (teacher only)' },
         h('select', { value: q.expectedAnswer, onChange: function (e) { patch({ expectedAnswer: e.target.value }); } },
           h('option', { value: '' }, 'Choose'), h('option', { value: 'true' }, 'True'), h('option', { value: 'false' }, 'False')));
       if (q.type === 'paper_question') body = h('div', { className: 'tma-stack' },
         h('p', { className: 'tma-hint' }, 'Learners answer the questions you identify in the assignment instructions. They can type their work or attach photos of handwritten answers.'),
         h(Field, { label: 'Expected answer or marking guidance (teacher only)', hint: 'Optional. You can also mark the submitted work manually.' }, area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); })));
       if (q.type === 'short_answer' || q.type === 'fill_blank' || q.type === 'long_answer') {
-        body = h(Field, { label: 'Expected answer (teacher only)', required: q.type === 'fill_blank', hint: q.type === 'fill_blank' ? 'Type ____ in the question where the blank goes.' : '' },
+        body = h(Field, { label: 'Expected answer (teacher only)', hint: q.type === 'fill_blank' ? 'Type ____ in the question where the blank goes. Optional; you can mark manually.' : 'Optional; you can mark manually.' },
           area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); }));
       }
       if (q.type === 'numerical') body = h('div', { className: 'tma-grid' },
-        h(Field, { label: 'Expected value (teacher only)', required: true }, input(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); }, { inputMode: 'decimal' })),
+        h(Field, { label: 'Expected value (teacher only)' }, input(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); }, { inputMode: 'decimal' })),
         h(Field, { label: 'Tolerance (±)' }, input(q.tolerance, function (v) { patch({ tolerance: v }); }, { inputMode: 'decimal' })),
         h(Field, { label: 'Unit shown to learners' }, input(q.unit, function (v) { patch({ unit: v }); }, { placeholder: 'kg, m/s, K…' }))
       );
