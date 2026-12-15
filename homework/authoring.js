@@ -21,18 +21,7 @@
   const MAX_FILE_BYTES = 15 * 1024 * 1024;
   const MAX_TOTAL_FILES = 30 * 1024 * 1024;
   const IMAGE_TYPES = /^image\/(png|jpeg|webp)$/i;
-  /* ── mathematics: one shared layer (math/tm-math.js), loaded next to this file ── */
-  const MATH_SRC = (function () {
-    try { const s = global.document.currentScript; return s && s.src ? s.src.slice(0, s.src.lastIndexOf('/') + 1) + 'math/tm-math.js' : ''; } catch (e) { return ''; }
-  })();
-  (function loadMath() {
-    try {
-      if (global.TMMath || !MATH_SRC || global.document.getElementById('tmm-script')) return;
-      const s = global.document.createElement('script');
-      s.id = 'tmm-script'; s.src = MATH_SRC; s.async = true;
-      global.document.head.appendChild(s);
-    } catch (e) { /* equations then simply show as text */ }
-  })();
+  /* Native offline notation is loaded by index.html as homework/math_editor.js. */
 
   const MATERIAL_TYPES = /^(image\/(png|jpeg|webp|gif)|application\/pdf|application\/vnd\.openxmlformats-officedocument\.wordprocessingml\.document|application\/msword)$/i;
 
