@@ -90,6 +90,10 @@
         return call('GET', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
           '/submissions/' + encodeURIComponent(studentId));
       },
+      getTeacherSubmissionPhotos: function (assignmentId, studentId, photoIds) {
+        return call('POST', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
+          '/submissions/' + encodeURIComponent(studentId) + '/photos', { photoIds: photoIds });
+      },
       saveTeacherMark: function (assignmentId, studentId, payload) {
         return call('POST', '/homework/teacher/assignments/' + encodeURIComponent(assignmentId) +
           '/submissions/' + encodeURIComponent(studentId) + '/mark', payload);

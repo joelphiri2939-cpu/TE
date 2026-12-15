@@ -190,7 +190,22 @@
       if (!assignmentId || !studentId || !state.server || typeof state.server.getTeacherSubmission !== 'function') {
         throw makeError('invalid', 'The assignment and student are required.');
       }
-      return state.server.getTeacherSubmission(assignmentId, studentId);
+      return state.server.getTeacherSubmission(assignmentId, studentId).then(function (result) {
+        const submission = result && result.submission;
+        const answers = submission && submission.answers || {};
+        const photoIds = Array.from(new Set(Object.keys(answers).reduce(function (all, key) {
+          const value = answers[key];
+          return all.concat(value && typeof value === 'object' && Array.isArray(value.photos) ? value.photos : []);
+        }, [])));
+        if (!photoIds.length) return result;
+        if (typeof state.server.getTeacherSubmissionPhotos !== 'function') throw makeError('not_configured', 'The secure student-photo viewer is not available.');
+        return state.server.getTeacherSubmissionPhotos(assignmentId, studentId, photoIds).then(function (response) {
+          const urls = {};
+          Object.keys(response && response.urls || {}).forEach(function (id) { urls[id] = response.urls[id].url; });
+          submission.answerPhotoUrls = urls;
+          return result;
+        });
+      });
     });
   }
 

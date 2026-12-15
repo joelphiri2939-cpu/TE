@@ -294,6 +294,7 @@
       };
       function readableAnswer(q, answer) {
         if (answer === undefined || answer === null || answer === '' || (Array.isArray(answer) && !answer.length)) return '';
+        if (answer && typeof answer === 'object' && !Array.isArray(answer)) return String(answer.text || '');
         if (!q) return typeof answer === 'string' ? answer : JSON.stringify(answer);
         if (q.type === 'multiple_choice') return optionLabel(q.options, answer);
         if (q.type === 'multiple_select' && Array.isArray(answer)) return answer.map(function (v) { return optionLabel(q.options, v); }).join(', ');
@@ -329,9 +330,7 @@
           const root = notationRootRef.current;
           if (!root || !global.TMNotation) return;
           global.TMNotation.enhanceAll(root);
-          Array.prototype.forEach.call(root.querySelectorAll('[data-notation-answer]'), function (node) {
-            global.TMNotation.renderInto(node, node.textContent || '');
-          });
+          /* Student answers are plain text or handwritten photos; do not parse answer notation. */
         }, []);
 
         const released = detail.releasedVersion > 0;
@@ -416,12 +415,19 @@
           <div className="tmh-q-list">
             ${guide.map(function (g, index) {
               const key = String(index), q = questions[index] || null, max = Number(g.marks) || 0;
-              const shown = readableAnswer(q, detail.answers ? detail.answers[key] : undefined);
+              const answerValue = detail.answers ? detail.answers[key] : undefined;
+              const shown = readableAnswer(q, answerValue);
+              const answerPhotos = answerValue && typeof answerValue === 'object' && Array.isArray(answerValue.photos) ? answerValue.photos : [];
+              const photoUrls = detail.answerPhotoUrls || {};
               return html`<article className=${'tmh-q' + (errors[key] ? ' has-error' : '')} key=${key}>
                 <div className="tmh-q-head"><span className="tmh-q-no">Q${index + 1}</span><span className="tmh-q-type">${q && q.type ? String(q.type).replace(/_/g, ' ') : 'question'}</span><span className="tmh-q-max">${max} ${max === 1 ? 'mark' : 'marks'}</span></div>
                 <p className="tmh-q-prompt">${q ? (q.prompt || q.text || q.question || q.title || '') : ''}</p>
                 <div className="tmh-q-label">Student answer</div>
-                <div className=${'tmh-answer-value' + (shown ? '' : ' is-empty')}>${shown || 'No answer supplied'}</div>
+                <div className=${'tmh-answer-value' + (shown || answerPhotos.length ? '' : ' is-empty')}>${shown || (answerPhotos.length ? 'Handwritten work attached' : 'No answer supplied')}</div>
+                ${answerPhotos.length ? h('div', { className: 'tmh-answer-photos', 'aria-label': 'Student handwritten work' }, answerPhotos.map(function (photoId, photoIndex) {
+                  const url = photoUrls[photoId];
+                  return url ? h('a', { className: 'tmh-answer-photo', key: photoId, href: url, target: '_blank', rel: 'noopener noreferrer' }, h('img', { src: url, alt: 'Student handwritten calculation, photo ' + (photoIndex + 1), loading: 'lazy' }), h('span', { text: 'Open photo ' + (photoIndex + 1) })) : h('p', { className: 'tmh-field-hint', key: photoId, text: 'Photo ' + (photoIndex + 1) + ' could not be loaded. Reload this submission to try again.' });
+                })) : null}
                 ${g.expectedAnswer || g.rubric ? html`<details className="tmh-q-guide"><summary>Marking guide (only you can see this)</summary>
                   ${g.expectedAnswer ? html`<p><strong>Expected answer:</strong> ${g.expectedAnswer}</p>` : null}
                   ${g.rubric ? html`<p><strong>Rubric:</strong> ${g.rubric}</p>` : null}</details>` : null}

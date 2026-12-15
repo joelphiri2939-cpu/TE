@@ -209,3 +209,8 @@
 .tmh-part-grade{display:grid;gap:6px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .tmh-part-grade-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .tmh-part-grade-head span{font-size:.8rem;color:var(--muted);font-weight:700}
+
+.tmh-answer-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+.tmh-answer-photo{display:grid;gap:6px;align-content:start;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);text-decoration:none;font-size:.82rem;font-weight:700}
+.tmh-answer-photo img{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;border-radius:8px;background:#f4f6fa}
+.tmh-answer-photo:hover{border-color:var(--accent)}
