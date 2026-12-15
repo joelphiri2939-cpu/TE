@@ -1322,21 +1322,73 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(mRef);
       const known = snap.exists ? (snap.data().photos || {}) : {};
-      if (Object.keys(known).length + photos.length > PHOTO.perAssignment) throw new HttpError(409, 'limit', 'You can attach up to ' + PHOTO.perAssignment + ' photos to one homework.');
+      const additional = photos.filter((p) => !known[p.id]).length;
+      if (Object.keys(known).length + additional > PHOTO.perAssignment) throw new HttpError(409, 'limit', 'You can attach up to ' + PHOTO.perAssignment + ' photos to one homework.');
       for (const p of photos) {
-        if (known[p.id]) throw new HttpError(409, 'conflict', 'That photo was already added.');
+        if (known[p.id]) {
+          const existing = known[p.id];
+          if (existing.contentType !== p.contentType || existing.size !== p.size || existing.sha256 !== p.sha256) {
+            throw new HttpError(409, 'conflict', 'That photo id is already registered with different image data.');
+          }
+          manifest[p.id] = existing;
+          continue;
+        }
         known[p.id] = { key: photoKeyFor(u.schoolId, assignmentId, u.studentId, p.id), contentType: p.contentType, size: p.size, sha256: p.sha256, status: 'pending', createdAtMs: now() };
         manifest[p.id] = known[p.id];
       }
       tx.set(mRef, { assignmentId, studentId: u.studentId, uid: u.uid, photos: known, updatedAtMs: now() });
     });
-    const uploads = [];
-    for (const [id, m] of Object.entries(manifest)) {
-      const signed = await storage.presignPut({ key: m.key, contentType: m.contentType, size: m.size, ttl: LIMITS.ttl });
-      uploads.push({ id, url: signed.url, method: 'PUT', headers: signed.headers });
-    }
-    res.json({ uploads, expiresIn: LIMITS.ttl });
+    // Image bytes are sent to this authenticated backend, never directly from the browser to R2.
+    res.json({ registered: Object.keys(manifest) });
   }));
+
+  app.post('/homework/answer-photos/upload', requireUser, rateLimit('photoUpload', 40),
+    express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: PHOTO.maxBytes }),
+    wrap(async (req, res) => {
+      const u = req.user;
+      await verifyStudentRecord(u);
+      const assignmentId = String(req.query.assignmentId || '');
+      const photoId = String(req.query.photoId || '');
+      const suppliedHash = String(req.query.sha256 || '').toLowerCase();
+      ids(assignmentId);
+      if (!PHOTO_ID.test(photoId) || !SHA.test(suppliedHash)) throw bad('The photo upload reference is invalid.');
+      if (!Buffer.isBuffer(req.body) || !req.body.length || req.body.length > PHOTO.maxBytes) throw bad('The photo is empty or larger than 3 MB.');
+      const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
+      if (!PHOTO.types.test(contentType) || !fileSignatureMatches(contentType, req.body.subarray(0, 1024))) {
+        throw bad('The file is not a valid JPEG, PNG or WebP image.');
+      }
+      const digest = crypto.createHash('sha256').update(req.body).digest('hex');
+      if (digest !== suppliedHash) throw bad('The photo failed its integrity check.');
+      const aSnap = await assignmentDoc(u.schoolId, assignmentId).get();
+      if (!aSnap.exists || !canReadAssignment(u, aSnap.data())) throw new HttpError(404, 'not_found', 'That homework could not be found.');
+      const a = aSnap.data();
+      if (a.status !== 'published') throw new HttpError(409, 'closed', 'This homework is no longer accepting work.');
+      const due = Date.parse(a.dueAt || '');
+      if (Number.isFinite(due) && now() > due && !a.allowLate) throw new HttpError(409, 'expired', 'The deadline has passed and late work is not allowed.');
+      if ((await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId).get()).exists) {
+        throw new HttpError(409, 'closed', 'This homework has already been handed in.');
+      }
+      const mRef = photoManifestRef(u.schoolId, u.studentId, assignmentId);
+      const snap = await mRef.get();
+      const manifestData = snap.exists ? snap.data() : null;
+      if (!manifestData || manifestData.uid !== u.uid || manifestData.studentId !== u.studentId ||
+          manifestData.assignmentId !== assignmentId) {
+        throw new HttpError(404, 'not_found', 'This photo is not registered for your homework.');
+      }
+      const photo = (manifestData.photos || {})[photoId];
+      if (!photo || photo.contentType !== contentType || photo.size !== req.body.length || photo.sha256 !== suppliedHash) {
+        throw new HttpError(404, 'not_found', 'This photo is not registered for your homework.');
+      }
+      if (photo.status === 'verified') {
+        const head = await storage.head(photo.key);
+        if (head && head.size === req.body.length && head.contentType === contentType &&
+            await storage.sha256(photo.key) === suppliedHash) {
+          return res.json({ uploaded: photoId, verified: true });
+        }
+      }
+      await storage.put({ key: photo.key, body: req.body, contentType, sha256: suppliedHash });
+      res.json({ uploaded: photoId });
+    }));
 
   app.post('/homework/answer-photos/verify', requireUser, rateLimit('photoVerify', 60), wrap(async (req, res) => {
     const u = req.user; await verifyStudentRecord(u);
@@ -1459,6 +1511,13 @@ function createR2Storage(env) {
     async presignPut({ key, contentType, ttl }) {
       const url = await getSignedUrl(client, new PutObjectCommand({ Bucket, Key: key, ContentType: contentType }), { expiresIn: ttl });
       return { url, headers: { 'Content-Type': contentType } };
+    },
+    async put({ key, body, contentType, sha256 }) {
+      await client.send(new PutObjectCommand({
+        Bucket, Key: key, Body: body, ContentType: contentType,
+        ContentLength: body.length, CacheControl: 'private, no-store',
+        Metadata: { sha256 }
+      }));
     },
     presignGet({ key, contentType, ttl }) {
       return getSignedUrl(client, new GetObjectCommand({ Bucket, Key: key, ResponseContentType: contentType }), { expiresIn: ttl });
