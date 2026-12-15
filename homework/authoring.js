@@ -384,6 +384,8 @@
       const paper = (draft.attachments || []).find(function (attachment) { return attachment.id === draft.paperId; });
       if (!paper) add('attachments', 'materials', 'The selected past paper is missing. Upload it again or choose another file.');
       else if (!/^(application\/pdf|image\/(jpeg|png))$/i.test(paper.type || '')) add('attachments', 'materials', 'Use a PDF, JPG or PNG as the past paper.');
+      if (!text(draft.paperTitle)) add('paperTitle', 'materials', 'Give the past paper a title students can recognise.');
+      if (!text(draft.paperInstructions)) add('paperInstructions', 'materials', 'Write the questions and instructions students must follow.');
     }
     questions.forEach(function (q, i) {
       questionErrors(Object.assign(makeQuestion(q.type), q), blobs).forEach(function (message) {
