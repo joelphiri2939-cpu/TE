@@ -432,14 +432,14 @@
                   ${g.expectedAnswer ? html`<p><strong>Expected answer:</strong> ${g.expectedAnswer}</p>` : null}
                   ${g.rubric ? html`<p><strong>Rubric:</strong> ${g.rubric}</p>` : null}</details>` : null}
                 ${Array.isArray(g.parts) && g.parts.length ? html`<div className="tmh-part-marking">
-                  <p className="tmh-field-hint">Award marks for each sub-question. The question total is calculated automatically.</p>
+                  <p className="tmh-field-hint">Mark each one. The total is added up for you. Leave blank if not yet marked.</p>
                   ${g.parts.map(function (part, pi) {
                     const pk = String(pi), partKey = key + '.' + pk, partMax = Number(part.marks) || 0, raw = partMarks[key] && partMarks[key][pk] != null ? partMarks[key][pk] : '';
                     return html`<div className="tmh-part-grade" key=${partKey}>
-                      <div className="tmh-part-grade-head"><strong>${part.label || ('Part ' + String.fromCharCode(97 + pi))}</strong><span>${partMax} ${partMax === 1 ? 'mark' : 'marks'}</span></div>
-                      <label className="tmh-mark-label" for=${'tmh-m-' + partKey}>Marks (0–${partMax})</label>
+                      <label className="tmh-part-name" for=${'tmh-m-' + partKey}>${part.label || ('Part ' + String.fromCharCode(97 + pi))}</label>
                       <input id=${'tmh-m-' + partKey} className="tmh-mark-input" inputMode="decimal" autoComplete="off" aria-invalid=${errors[partKey] ? 'true' : 'false'} value=${raw}
                         onChange=${function (e) { const v = e.target.value; edit(function () { setPartMarks(function (o) { const next = Object.assign({}, o), row = Object.assign({}, next[key] || {}); row[pk] = v; next[key] = row; return next; }); }); }} placeholder="–"/>
+                      <span className="tmh-part-max">/ ${partMax}</span>
                       ${errors[partKey] ? html`<p className="tmh-field-error" role="alert">${errors[partKey]}</p>` : null}
                     </div>`;
                   })}
@@ -470,7 +470,7 @@
             <button type="button" className="tmh-btn tmh-btn-dark" disabled=${busy || hasErrors || !dirty} onClick=${function () { submit(false, ''); }}>${saving === 'save' ? 'Saving…' : 'Save marks'}</button>
             <button type="button" className="tmh-btn tmh-btn-primary" disabled=${busy || hasErrors || !complete || (released && !dirty && !detail.hasUnreleasedChanges)} onClick=${startRelease}>${saving === 'release' ? 'Releasing…' : released ? 'Release correction' : 'Save & release'}</button>
           </div>
-          ${!complete ? html`<p className="tmh-field-hint">Mark every question to enable release (${filled} of ${guide.length} marked).</p>` : null}
+          ${!complete ? html`<p className="tmh-field-hint">Mark every question and sub-question to enable release (${filled} of ${requiredMarks} marked).</p>` : null}
           ${detail.history && detail.history.length ? html`<details className="tmh-history"><summary>Release history (${detail.history.length})</summary><ul>${detail.history.map(function (v) {
             return html`<li key=${v.version}><strong>Version ${v.version}</strong> · ${v.score}/${v.totalPossible} · ${dateText(v.releasedAt)}${v.reason ? html`<br/><em>Correction: ${v.reason}</em>` : null}</li>`;
           })}</ul></details>` : null}
@@ -783,8 +783,8 @@
                   <div className="tmh-row-actions"><button type="button" className="tmh-btn tmh-btn-sm tmh-btn-dark" onClick=${function () { openRow(row); }}>${row.feedbackReleased ? 'Review' : 'Mark'}</button></div>
                 </article>`; })}
               </div>
-              ${openedSubmission ? html`<aside className="tmh-submission-detail">
-                <div className="tmh-panel-head"><div><h2>${openedSubmission.studentName}</h2><p className="tmh-row-meta">${openedSubmission.officialStudentId || openedSubmission.studentId} · ${dateText(openedSubmission.receivedAt)}</p></div><button type="button" className="tmh-link" onClick=${function () { setOpenedSubmission(null); setSubmissionDetail({ loading: false, error: '', value: null }); }}>Close</button></div>
+              ${openedSubmission ? html`<aside className="tmh-submission-detail tmh-fullview" role="dialog" aria-modal="true" aria-label=${'Marking ' + openedSubmission.studentName}>
+                <div className="tmh-fullview-head"><button type="button" className="tmh-btn tmh-btn-sm tmh-btn-light" onClick=${function () { setOpenedSubmission(null); setSubmissionDetail({ loading: false, error: '', value: null }); }}>← Back</button><div><h2>${openedSubmission.studentName}</h2><p className="tmh-row-meta">${openedSubmission.officialStudentId || openedSubmission.studentId} · ${dateText(openedSubmission.receivedAt)}</p></div></div>
                 ${submissionDetail.loading ? html`<div className="tmh-loading">Loading submitted answers…</div>` : null}
                 ${submissionDetail.error ? html`<div className="tmh-notice tmh-notice-error">${submissionDetail.error}</div>` : null}
                 ${submissionDetail.value ? html`<${MarkingWorkspace} key=${workspaceKey} detail=${submissionDetail.value} onSaved=${onMarkSaved} onReload=${function () { openRow(openedSubmission); }}/>` : null}
