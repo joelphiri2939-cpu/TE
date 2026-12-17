@@ -87,7 +87,8 @@ const LIMITS_MARKING = { feedback: 5000, questionFeedback: 2000, reason: 500, an
 
 // Handwritten work: a student photographs their working. Photos are private files in R2; the answer only holds their ids.
 const PHOTO_ID = /^[A-Za-z0-9_-]{8,64}$/;
-const PHOTO = { maxBytes: 3 * 1024 * 1024, perQuestion: 4, perAssignment: 16, types: /^image\/(jpeg|png|webp)$/, ttl: 600 };
+// perQuestion matches perAssignment so one past paper answer can hold every page; the student app keeps other questions at 4.
+const PHOTO = { maxBytes: 3 * 1024 * 1024, perQuestion: 16, perAssignment: 16, types: /^image\/(jpeg|png|webp)$/, ttl: 600 };
 
 // An answer is a string, a number, a list, or {text, photos}. Nothing else is accepted, and nothing is ever executed or
 // rendered from it on the server: mathematics is LaTeX source text and is displayed by the apps with KaTeX (trust=false).
@@ -1439,7 +1440,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       res.json({ uploaded: photoId });
     }));
 
-  app.post('/homework/answer-photos/verify', photoLog('verify'), requireUser, rateLimit('photoVerify', 60), wrap(async (req, res) => {
+app.post('/homework/answer-photos/verify', photoLog('verify'), requireUser, rateLimit('photoVerify', 60), wrap(async (req, res) => {
     stage(req, 'student');
     const u = req.user; await verifyStudentRecord(u);
     const { assignmentId } = req.body || {};
@@ -1616,4 +1617,4 @@ if (require.main === module) {
   const app = createApp({ admin, storage: createR2Storage(process.env), allowedOrigin: process.env.ALLOWED_ORIGIN || '*' });
   app.listen(process.env.PORT || 3000, () => console.log('[Homework Backend] listening'));
 }                                                                                                           
-                                                                                                                 
+ 
