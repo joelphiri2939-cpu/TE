@@ -214,3 +214,30 @@
 .tmh-answer-photo{display:grid;gap:6px;align-content:start;padding:8px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);text-decoration:none;font-size:.82rem;font-weight:700}
 .tmh-answer-photo img{display:block;width:100%;height:auto;max-height:360px;object-fit:contain;border-radius:8px;background:#f4f6fa}
 .tmh-answer-photo:hover{border-color:var(--accent)}
+
+/* Marking: full screen, one column, no boxes inside boxes */
+#homework-root .tmh-fullview { position: fixed; inset: 0; z-index: 100000; margin: 0; padding: 0 14px 24px; overflow-y: auto; overscroll-behavior: contain; background: #fff; border: 0; border-radius: 0; box-shadow: none; max-width: none; max-height: none; }
+#homework-root .tmh-fullview > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+#homework-root .tmh-fullview-head { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 12px; padding: 10px 0; background: #fff; border-bottom: 1px solid var(--line); }
+#homework-root .tmh-fullview-head > div { min-width: 0; }
+#homework-root .tmh-fullview-head h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+#homework-root .tmh-fullview-head p { margin: 0; }
+#homework-root .tmh-fullview .tmh-q { border: 0; border-bottom: 2px solid var(--line); border-radius: 0; box-shadow: none; padding: 16px 0; }
+#homework-root .tmh-fullview .tmh-answer-photos { grid-template-columns: 1fr; }
+#homework-root .tmh-fullview .tmh-answer-photo { padding: 0; border: 0; }
+#homework-root .tmh-fullview .tmh-answer-photo img { max-height: none; }
+#homework-root .tmh-fullview .tmh-part-marking { gap: 0; padding: 0; border: 0; background: none; }
+#homework-root .tmh-fullview .tmh-part-grade { display: grid; grid-template-columns: minmax(0, 1fr) 96px 48px; align-items: center; gap: 8px; padding: 6px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+#homework-root .tmh-fullview .tmh-part-grade .tmh-field-error { grid-column: 1 / -1; }
+#homework-root .tmh-part-name { min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+#homework-root .tmh-part-max { color: var(--muted); font-weight: 700; }
+#homework-root .tmh-fullview .tmh-sticky { background: #fff; border-top: 1px solid var(--line); }
+/* The notation editor replaces its textarea; keep the original hidden (it showed as a second empty box). */
+#homework-root textarea[hidden] { display: none !important; }
+#homework-root .tmh-fullview .tmn-editor:empty:before { content: 'Write your feedback here\2026'; }
+/* The app's card blur boxes in anything position:fixed, so the marking screen could not fill the phone. */
+#homework.card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+/* The app's global heading and label styles hid the student's name and upper-cased "1(a)". */
+#homework-root .tmh-fullview-head h2 { -webkit-text-fill-color: currentColor; background: none; }
+#homework-root .tmh-fullview label.tmh-part-name { text-transform: none !important; font-size: 15px !important; letter-spacing: 0 !important; color: inherit !important; }
+#homework-root .tmh-fullview .tmn-launch { background: #fff !important; color: #14211c !important; -webkit-text-fill-color: #14211c; font-size: 18px; font-weight: 800; }
