@@ -222,6 +222,19 @@
     return (q.parts || []).filter(function (p) { return ids.has(p.annotationId); });
   }
 
+  // Past paper breakdown: the questions and sub-questions the teacher will mark one by one.
+  function paperParts(q) {
+    return q.type === 'paper_question' ? (q.parts || []).filter(function (p) { return text(p.label) || text(p.marks); }) : [];
+  }
+  function partsTotal(parts) { return Math.round(parts.reduce(function (sum, p) { return sum + (Number(p.marks) || 0); }, 0) * 100) / 100; }
+  function nextPartLabel(parts, sub) {
+    const last = parts.length ? String(parts[parts.length - 1].label || '') : '';
+    const match = /^(\d+)\s*(?:\(?([a-z])\)?)?/i.exec(last);
+    const number = match ? Number(match[1]) : parts.length;
+    if (!sub) return String(number + 1);
+    return (number || 1) + '(' + (match && match[2] ? String.fromCharCode(match[2].toLowerCase().charCodeAt(0) + 1) : 'a') + ')';
+  }
+
   function referencedFiles(draft) {
     const ids = new Set((draft.attachments || []).map(function (a) { return a.id; }));
     (draft.questions || []).forEach(function (q) {
@@ -309,7 +322,12 @@
     const need = function (ok, message) { if (!ok) out.push(message); };
     const filled = function (list) { return (list || []).filter(function (o) { return text(o.text); }); };
     need(text(q.prompt), 'Write the question.');
-    if (q.type !== 'diagram' || ['explain', 'interpret', 'draw'].indexOf(q.mode) >= 0) need(validMarks(q.marks), 'Marks must be between 0.5 and 1,000, in steps of 0.5.');
+    const breakdown = paperParts(q);
+    if (breakdown.length) {
+      need(breakdown.length <= 100, 'A past paper can have at most 100 questions and sub-questions.');
+      need(breakdown.every(function (p) { return text(p.label) && validMarks(p.marks); }), 'Give every question in the list a number and marks (0.5 or more, in steps of 0.5).');
+      need(new Set(breakdown.map(function (p) { return text(p.label).toLowerCase(); })).size === breakdown.length, 'Two questions in the list have the same number.');
+    } else if (q.type !== 'diagram' || ['explain', 'interpret', 'draw'].indexOf(q.mode) >= 0) need(validMarks(q.marks), 'Marks must be between 0.5 and 1,000, in steps of 0.5.');
     if (q.type === 'multiple_choice' || q.type === 'multiple_select') {
       const options = filled(q.options);
       const has = function (id) { return options.some(function (o) { return o.id === id; }); };
@@ -371,10 +389,10 @@
     if (!questions.length) add('questions', 'questions', 'Add at least one question.');
     if (draft.paperId) {
       const paper = (draft.attachments || []).find(function (attachment) { return attachment.id === draft.paperId; });
-      if (!paper) add('attachments', 'materials', 'The selected past paper is missing. Upload it again or choose another file.');
-      else if (!/^(application\/pdf|image\/(jpeg|png))$/i.test(paper.type || '')) add('attachments', 'materials', 'Use a PDF, JPG or PNG as the past paper.');
-      if (!text(draft.paperTitle)) add('paperTitle', 'materials', 'Give the past paper a title students can recognise.');
-      if (!text(draft.paperInstructions)) add('paperInstructions', 'materials', 'Write the questions and instructions students must follow.');
+      if (!paper) add('attachments', 'questions', 'The selected past paper is missing. Upload it again or choose another file.');
+      else if (!/^(application\/pdf|image\/(jpeg|png))$/i.test(paper.type || '')) add('attachments', 'questions', 'Use a PDF, JPG or PNG as the past paper.');
+      if (!text(draft.paperTitle)) add('paperTitle', 'questions', 'Give the past paper a title students can recognise.');
+      if (!text(draft.paperInstructions)) add('paperInstructions', 'questions', 'Write the questions and instructions students must follow.');
     }
     questions.forEach(function (q, i) {
       questionErrors(Object.assign(makeQuestion(q.type), q), blobs).forEach(function (message) {
@@ -417,7 +435,14 @@
     view.paper = draft.paperId && draft.attachments.some(function (a) { return a.id === draft.paperId; }) ? { attachmentId: draft.paperId, title: draft.paperTitle || '' } : null;
     view.questions = draft.questions.map(function (q) {
       const item = { type: q.type, prompt: q.prompt, instructions: q.instructions, marks: q.marks, required: q.required, media: q.media.map(function (m) { return { id: m.id, name: m.name }; }) };
-      if (q.type === 'paper_question') item.paperRef = String(q.paperRef || '').trim().slice(0, 40);
+      if (q.type === 'paper_question') {
+        item.paperRef = String(q.paperRef || '').trim().slice(0, 40);
+        const breakdown = paperParts(q);
+        if (breakdown.length) {
+          item.marks = partsTotal(breakdown);
+          item.parts = breakdown.map(function (p) { return { label: text(p.label).slice(0, 40), marks: Number(p.marks) }; });
+        }
+      }
       const texts = function (list) { return list.map(function (o) { return o.text; }).filter(text); };
       if (q.type === 'multiple_choice' || q.type === 'multiple_select') item.options = texts(q.options);
       if (q.type === 'numerical') item.unit = q.unit;
@@ -452,6 +477,11 @@
           }).filter(function (i) { return i >= 0; });
         }
         if (q.type === 'numerical') { item.tolerance = q.tolerance || ''; item.unit = q.unit || ''; }
+        const breakdown = paperParts(q);
+        if (breakdown.length) {
+          item.marks = partsTotal(breakdown);
+          item.parts = breakdown.map(function (p) { return { label: text(p.label).slice(0, 40), marks: Number(p.marks) }; });
+        }
         if (q.type === 'matching') item.pairs = q.pairs.filter(function (p) { return text(p.left) && text(p.right); }).map(function (p) { return { left: p.left, right: p.right }; });
         if (q.type === 'ordering') item.order = q.items.map(function (o) { return o.text; }).filter(text);
         if (q.type === 'diagram') {
@@ -694,14 +724,32 @@
 
     function QuestionEditor(props) {
       const q = props.question, patch = props.patch;
-      const autoMarks = q.type === 'diagram' && ['identify', 'label', 'measure'].indexOf(q.mode) >= 0;
+      const breakdown = q.type === 'paper_question' ? (q.parts || []) : [];
+      const autoMarks = breakdown.length > 0 || (q.type === 'diagram' && ['identify', 'label', 'measure'].indexOf(q.mode) >= 0);
+      const setBreakdown = function (next) { patch(next.length ? { parts: next, marks: partsTotal(next) } : { parts: [], marks: 1 }); };
+      const addPart = function (sub) { setBreakdown(breakdown.concat({ id: makeId(), label: nextPartLabel(breakdown, sub), marks: 1 })); };
       let body = null;
       if (q.type === 'multiple_choice' || q.type === 'multiple_select') body = choiceEditor(q, patch);
       if (q.type === 'true_false') body = h(Field, { label: 'Expected answer (teacher only)' },
         h('select', { value: q.expectedAnswer, onChange: function (e) { patch({ expectedAnswer: e.target.value }); } },
           h('option', { value: '' }, 'Choose'), h('option', { value: 'true' }, 'True'), h('option', { value: 'false' }, 'False')));
       if (q.type === 'paper_question') body = h('div', { className: 'tma-stack' },
-        h('p', { className: 'tma-hint' }, 'Learners answer the questions you identify in the assignment instructions. They can type their work or attach photos of handwritten answers.'),
+        h('p', { className: 'tma-hint' }, 'Learners answer the paper below. They can type their work or attach up to 16 photos of handwritten answers.'),
+        h('div', { className: 'tma-breakdown' },
+          h('strong', null, 'Questions in this paper'),
+          h('p', { className: 'tma-hint' }, 'List each question or sub-question students must answer, with its marks. You will mark them one by one.'),
+          breakdown.map(function (part, at) {
+            const change = function (p) { setBreakdown(breakdown.map(function (x, i) { return i === at ? Object.assign({}, x, p) : x; })); };
+            return h('div', { className: 'tma-breakdown-row', key: part.id || at },
+              h('label', null, h('span', null, 'Question'), input(part.label, function (v) { change({ label: v }); }, { maxLength: 40, 'aria-label': 'Question number ' + (at + 1) })),
+              h('label', null, h('span', null, 'Marks'), input(part.marks, function (v) { change({ marks: v }); }, { type: 'number', min: 0.5, max: 1000, step: 0.5, inputMode: 'decimal', 'aria-label': 'Marks for question ' + part.label })),
+              icon('Remove question ' + part.label, '×', function () { setBreakdown(breakdown.filter(function (x, i) { return i !== at; })); }));
+          }),
+          h('div', { className: 'tma-breakdown-actions' },
+            button('+ Question', function () { addPart(false); }, 'dark'),
+            button('+ Sub-question', function () { addPart(true); }, 'light')),
+          breakdown.length ? h('p', { className: 'tma-breakdown-total' }, breakdown.length + (breakdown.length === 1 ? ' item · ' : ' items · ') + partsTotal(breakdown) + ' marks in total') : null
+        ),
         h(Field, { label: 'Expected answer or marking guidance (teacher only)', hint: 'Optional. You can also mark the submitted work manually.' }, area(q.expectedAnswer, function (v) { patch({ expectedAnswer: v }); })));
       if (q.type === 'short_answer' || q.type === 'fill_blank' || q.type === 'long_answer') {
         body = h(Field, { label: 'Expected answer (teacher only)', hint: q.type === 'fill_blank' ? 'Type ____ in the question where the blank goes. Optional; you can mark manually.' : 'Optional; you can mark manually.' },
@@ -747,7 +795,7 @@
         h(Field, { label: 'Question', required: true }, area(q.prompt, function (v) { patch({ prompt: v }); }, { maxLength: 3000, placeholder: 'Write a clear question.' })),
         h(Field, { label: 'Instructions for this question' }, area(q.instructions, function (v) { patch({ instructions: v }); }, { rows: 2, maxLength: 1000, placeholder: 'Optional, e.g. Show your working' })),
         h('div', { className: 'tma-meta' },
-          h(Field, { label: 'Marks', hint: autoMarks ? 'Added up from the parts' : '' },
+          h(Field, { label: 'Marks', hint: breakdown.length ? 'Added up from the questions below' : autoMarks ? 'Added up from the parts' : '' },
             input(q.marks, function (v) { patch({ marks: v }); }, { type: 'number', min: 0.5, max: 1000, step: 0.5, inputMode: 'decimal', disabled: autoMarks })),
           h('label', { className: 'tma-check' }, h('input', { type: 'checkbox', checked: !!q.required, onChange: function (e) { patch({ required: e.target.checked }); } }), 'Required')
         ),
@@ -833,6 +881,7 @@
             q.instructions ? h(MathText, { tag: 'p', className: 'tma-hint', text: q.instructions }) : null,
             q.media.map(function (m) { return h(Picture, { key: m.id, blob: blobs[m.id], alt: m.name }); }),
             q.type === 'diagram' && q.diagram ? h(LearnerDiagram, { diagram: props.source.questions[i].diagram, blob: blobs[q.diagram.imageId] }) : null,
+            q.type === 'paper_question' && q.parts ? h('ul', { className: 'tma-preview-parts' }, q.parts.map(function (p, n) { return h('li', { key: n }, p.label + ' — ' + p.marks + (p.marks === 1 ? ' mark' : ' marks')); })) : null,
             previewResponse(q, i));
         })
       );
@@ -1014,6 +1063,21 @@
         }).catch(function () { notify('Could not read ' + file.name + '.'); return null; })
           .finally(function () { if (alive.current) endFileOperation(); });
       }
+      function addPaper(files) {
+        const file = files[0];
+        if (!file) return;
+        if (!/^(application\/pdf|image\/(jpeg|png))$/i.test(file.type)) { notify('Use a PDF, JPG or PNG as the past paper.'); return; }
+        addFile(file).then(function (meta) {
+          if (!meta) return;
+          change(function (d) {
+            const kept = d.attachments.filter(function (a) { return a.id !== d.paperId; });
+            return Object.assign({}, d, {
+              attachments: kept.concat({ id: meta.id, name: meta.name, type: meta.type, size: meta.size }),
+              paperId: meta.id, paperTitle: d.paperTitle || meta.name.replace(/\.[^.]+$/, '')
+            });
+          });
+        });
+      }
       function addMaterials(files) {
         files.reduce(function (prev, file) {
           return prev.then(function () {
@@ -1035,6 +1099,7 @@
       function addQuestion(type) {
         let q = makeQuestion(type);
         if (type === 'diagram') q.prompt = DIAGRAM_MODES[0].prompt;
+        if (type === 'paper_question') q.prompt = 'Answer the questions from the past paper.';
         q = syncDiagram(q);
         change(function (d) { return Object.assign({}, d, { questions: d.questions.concat(q) }); });
         setPicker(false);
@@ -1061,13 +1126,22 @@
       }
       function deleteQuestion(q) {
         const at = draftRef.current.questions.findIndex(function (x) { return x.id === q.id; });
-        change(function (d) { return Object.assign({}, d, { questions: d.questions.filter(function (x) { return x.id !== q.id; }) }); });
+        const old = draftRef.current;
+        const dropPaper = q.type === 'paper_question' && !!old.paperId && !old.questions.some(function (x) { return x.id !== q.id && x.type === 'paper_question'; });
+        change(function (d) {
+          const next = Object.assign({}, d, { questions: d.questions.filter(function (x) { return x.id !== q.id; }) });
+          if (dropPaper) Object.assign(next, { paperId: '', paperTitle: '', attachments: d.attachments.filter(function (a) { return a.id !== old.paperId; }) });
+          return next;
+        });
         const rest = draftRef.current.questions;
         setActiveId(rest.length ? rest[Math.min(at, rest.length - 1)].id : '');
         setToast({
-          message: 'Question deleted',
+          message: dropPaper ? 'Past paper question deleted' : 'Question deleted',
           undo: function () {
-            change(function (d) { const list = d.questions.slice(); list.splice(at, 0, q); return Object.assign({}, d, { questions: list }); });
+            change(function (d) {
+              const list = d.questions.slice(); list.splice(at, 0, q);
+              return Object.assign({}, d, { questions: list }, dropPaper ? { paperId: old.paperId, paperTitle: old.paperTitle, attachments: old.attachments } : {});
+            });
             setActiveId(q.id);
           }
         });
@@ -1175,6 +1249,31 @@
       const question = draft.questions[index];
       const diagramQuestion = draft.questions.find(function (q) { return q.id === diagramFor; });
 
+      // Shown with the past paper question itself, so the paper is not mixed up with learning materials.
+      function paperPanel() {
+        const paper = draft.attachments.find(function (a) { return a.id === draft.paperId; });
+        return h('section', { className: 'tma-paper-panel tma-paper-inline' },
+          h('h3', null, 'Past paper'),
+          h(FilePick, { className: 'tma-paper-drop', accept: 'application/pdf,image/jpeg,image/png', onFiles: addPaper },
+            h('span', { className: 'tma-paper-upload-icon' }, '+'),
+            h('strong', null, adding ? 'Adding paper…' : paper ? 'Replace past paper' : 'Upload past paper'),
+            h('small', null, 'PDF, JPG or PNG · maximum 15 MB')),
+          fieldError('attachments') ? h('p', { className: 'tma-error' }, fieldError('attachments')) : null,
+          paper ? h('div', { className: 'tma-paper-selected' },
+            h('span', { className: 'tma-paper-file-icon' }, paper.type === 'application/pdf' ? 'PDF' : 'IMG'),
+            h('div', { className: 'tma-paper-file-copy' }, h('strong', null, paper.name), h('small', null, (paper.size / 1048576).toFixed(2) + ' MB')),
+            button('Remove', function () {
+              const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle;
+              set({ attachments: before.filter(function (a) { return a.id !== beforePaper; }), paperId: '', paperTitle: '' });
+              setToast({ message: 'Past paper removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle }); } });
+            }, 'ghost')
+          ) : null,
+          paper ? h(Field, { label: 'Paper title shown to students', required: true, error: fieldError('paperTitle') }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })) : null,
+          paper ? h(Field, { label: 'What must students answer?', required: true, error: fieldError('paperInstructions'), hint: 'Example: Answer questions 1(a), 2(b) and 4. Show all your working.' },
+            area(draft.paperInstructions, function (v) { set({ paperInstructions: v }); }, { rows: 4, maxLength: 5000 })) : null
+        );
+      }
+
       const nav = [['details', 'Assignment details'], ['questions', 'Questions'], ['materials', 'Learning materials'], ['settings', 'Assessment settings'], ['preview', 'Preview']];
 
       let content;
@@ -1215,10 +1314,7 @@
       } else if (section === 'questions') {
         content = h('div', null,
           h(Heading, { title: 'Questions', note: draft.questions.length + ' question' + (draft.questions.length === 1 ? '' : 's') + ' · ' + validation.totalMarks + ' marks' }),
-          draft.paperId ? h('div', { className: 'tma-card tma-stack tma-paperadd' },
-            h('strong', null, 'Past paper instructions'),
-            h('p', { className: 'tma-hint' }, 'The original paper will be shown to learners. Write exactly what they must answer in the normal Instructions for learners field. A written-answer box is added automatically; no separate question-number list is needed.')
-          ) : null,
+          question && question.type === 'paper_question' ? paperPanel() : null,
           question ? h('div', null,
             h(QuestionEditor, {
               key: question.id, question: question, index: index, count: draft.questions.length, blobs: blobs.current,
@@ -1236,66 +1332,8 @@
             button('+ Add question', function () { setPicker(true); }, 'lime')
           ));
       } else if (section === 'materials') {
-        const paperFiles = draft.attachments.filter(function (a) { return /^(application\/pdf|image\/(jpeg|png))$/i.test(a.type || ''); });
-        const selectedPaper = draft.attachments.find(function (a) { return a.id === draft.paperId; });
         content = h('div', { className: 'tma-paper-studio' },
-          h(Heading, { title: 'Past paper & resources', note: 'Prepare the paper students will work from, then attach any supporting learning materials.' }),
-          h('section', { className: 'tma-paper-hero' },
-            h('div', { className: 'tma-paper-hero-copy' },
-              h('span', { className: 'tma-paper-kicker' }, 'PAST PAPER ASSIGNMENT'),
-              h('h3', null, 'Send an actual examination paper'),
-              h('p', null, 'Upload the original PDF or image. Students will be able to open it beside their answer workspace, zoom in, and return to their saved work.')),
-            h('div', { className: 'tma-paper-hero-icon', 'aria-hidden': 'true' }, '▤')
-          ),
-          h('section', { className: 'tma-paper-panel' },
-            h('div', { className: 'tma-paper-panel-head' },
-              h('div', null, h('h3', null, '1. Upload your past paper'), h('p', null, 'PDF, JPG or PNG · maximum 15 MB per file')),
-              h('span', { className: 'tma-paper-step' }, '01')),
-            h(FilePick, { className: 'tma-paper-drop', accept: 'application/pdf,image/jpeg,image/png', onFiles: addMaterials },
-              h('span', { className: 'tma-paper-upload-icon' }, '+'),
-              h('strong', null, adding ? 'Adding paper…' : 'Choose past paper'),
-              h('small', null, 'Select a file from this device')),
-            selectedPaper ? h('div', { className: 'tma-paper-selected' },
-              h('span', { className: 'tma-paper-file-icon' }, selectedPaper.type === 'application/pdf' ? 'PDF' : 'IMG'),
-              h('div', { className: 'tma-paper-file-copy' }, h('strong', null, selectedPaper.name), h('small', null, (selectedPaper.size / 1048576).toFixed(2) + ' MB · Selected as student paper')),
-              button('Change', function () { set({ paperId: '' }); }, 'light'),
-              button('Remove', function () {
-                const before = draft.attachments, beforePaper = draft.paperId, beforeTitle = draft.paperTitle, beforeQuestions = draft.questions;
-                const questions = beforeQuestions.filter(function (q) { return !(q.paperAuto && q.prompt === 'Write your answers to the questions specified in the assignment instructions.' && !q.expectedAnswer && !q.rubric); });
-                set({ attachments: before.filter(function (a) { return a.id !== beforePaper; }), paperId: '', paperTitle: '', questions: questions });
-                setToast({ message: 'Past paper removed', undo: function () { set({ attachments: before, paperId: beforePaper, paperTitle: beforeTitle, questions: beforeQuestions }); } });
-              }, 'ghost')
-            ) : h('p', { className: 'tma-paper-empty' }, 'No past paper selected yet. Upload a PDF or image to begin.')
-          ),
-          paperFiles.length ? h('section', { className: 'tma-paper-panel' },
-            h('div', { className: 'tma-paper-panel-head' },
-              h('div', null, h('h3', null, '2. Select the paper to send'), h('p', null, 'Choose which uploaded PDF or image students should open.')),
-              h('span', { className: 'tma-paper-step' }, '02')),
-            h('div', { className: 'tma-paper-choices' }, paperFiles.map(function (a) {
-              return h('label', { className: 'tma-paper-choice' + (draft.paperId === a.id ? ' is-selected' : ''), key: a.id },
-                h('input', { type: 'radio', name: 'tma-paper-choice', checked: draft.paperId === a.id, onChange: function () {
-                  const questions = draft.questions.slice();
-                  if (!questions.some(function (q) { return q.type === 'paper_question'; })) {
-                    const response = makeQuestion('paper_question');
-                    response.prompt = 'Write your answers to the questions specified in the assignment instructions.';
-                    response.paperAuto = true; questions.push(response);
-                  }
-                  set({ paperId: a.id, paperTitle: draft.paperTitle || a.name.replace(/\.[^.]+$/, ''), questions: questions });
-                } }),
-                h('span', { className: 'tma-paper-choice-main' }, h('strong', null, a.name), h('small', null, a.type === 'application/pdf' ? 'PDF document' : 'Image document')),
-                h('span', { className: 'tma-paper-radio' }, draft.paperId === a.id ? 'Selected' : 'Select')
-              );
-            }))
-          ) : null,
-          draft.paperId ? h('section', { className: 'tma-paper-panel' },
-            h('div', { className: 'tma-paper-panel-head' },
-              h('div', null, h('h3', null, '3. Give students their instructions'), h('p', null, 'These instructions appear with the paper in TeachMate Office.')),
-              h('span', { className: 'tma-paper-step' }, '03')),
-            h(Field, { label: 'Paper title shown to students', required: true }, input(draft.paperTitle, function (v) { set({ paperTitle: v }); }, { maxLength: 120, placeholder: 'Mathematics 2024 Paper 1' })),
-            h(Field, { label: 'What must students answer?', required: true, hint: 'Be precise. Example: Answer questions 1(a), 2(b) and 4. Show all your working.' },
-              area(draft.paperInstructions, function (v) { set({ paperInstructions: v }); }, { rows: 5, maxLength: 5000, placeholder: 'Write the exact questions to answer and any special instructions…' })),
-            h('div', { className: 'tma-paper-tip' }, 'Students will see these instructions before opening the paper. Their answers will be saved separately from the original document.')
-          ) : null,
+          h(Heading, { title: 'Learning materials', note: 'Optional notes and reference files. Upload a past paper inside its Past paper question.' }),
           h('section', { className: 'tma-paper-panel tma-materials-panel' },
             h('div', { className: 'tma-paper-panel-head' },
               h('div', null, h('h3', null, 'Supporting learning materials'), h('p', null, 'Optional notes, diagrams and reference documents.')),
