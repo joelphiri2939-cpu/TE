@@ -240,7 +240,12 @@ function studentSubmissionView(x, receivedAt) {
 
 function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now() }) {
   const app = express();
-  app.use(cors({ origin: allowedOrigin === '*' ? '*' : allowedOrigin.split(',').map((o) => o.trim()) }));
+  // A browser sends only scheme://host, so forgive a pasted slash, path or quotes in ALLOWED_ORIGIN.
+  const originOf = (value) => {
+    const text = value.trim().replace(/^["']+|["']+$/g, '');
+    try { const origin = new URL(text).origin; return origin === 'null' ? text : origin; } catch (e) { return text; }
+  };
+  app.use(cors({ origin: allowedOrigin.trim() === '*' ? '*' : allowedOrigin.split(',').map(originOf) }));
   app.use(express.json({ limit: '1mb' }));
   const db = () => admin.firestore();
 
@@ -1450,7 +1455,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (head.contentType && head.contentType !== m.contentType) { failures.push({ id, reason: 'type' }); continue; }
       if ((await r2(req, () => storage.sha256(m.key))) !== m.sha256) failures.push({ id, reason: 'checksum' });
     }
-    if (failures.length) {
+
+      if (failures.length) {
       await r2(req, () => storage.remove(failures.map((f) => known[f.id].key)));
       await db().runTransaction(async (tx) => {
         const cur = await tx.get(mRef); const photos = cur.exists ? { ...(cur.data().photos || {}) } : {};
@@ -1604,4 +1610,5 @@ if (require.main === module) {
   }
   const app = createApp({ admin, storage: createR2Storage(process.env), allowedOrigin: process.env.ALLOWED_ORIGIN || '*' });
   app.listen(process.env.PORT || 3000, () => console.log('[Homework Backend] listening'));
-}
+}                                                                                                           
+                                                                                                                 
