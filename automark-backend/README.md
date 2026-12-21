@@ -1,8 +1,8 @@
 # TeachMate AutoMark — Backend Proxy
 
-Holds your OpenRouter API key server-side so it never appears in the
+Holds your DeepSeek API key server-side so it never appears in the
 TeachMate frontend code or GitHub repo. AutoMark.html calls this instead of
-calling OpenRouter directly.
+calling the DeepSeek API directly.
 
 ## Deploy to Render (from your phone, via GitHub)
 
@@ -17,12 +17,16 @@ calling OpenRouter directly.
 
    | Key | Value |
    |---|---|
-   | `OPENROUTER_API_KEY` | your OpenRouter key |
+   | `DEEPSEEK_API_KEY` | your DeepSeek API key |
    | `FIREBASE_SERVICE_ACCOUNT` | the full service account JSON as one line (see below) |
    | `ALLOWED_ORIGIN` | where AutoMark.html will be hosted, e.g. `https://yourname.github.io` |
 
 4. Deploy. Render gives you a URL like `https://teachmate-automark.onrender.com`
    — that's what AutoMark.html will call.
+
+## DeepSeek model
+
+The backend calls the official DeepSeek API at `https://api.deepseek.com/chat/completions` using the `DEEPSEEK_API_KEY` environment variable. It uses the official `deepseek-flash` model alias. DeepSeek currently maps this alias to its latest V4.1 Flash release; it is not a pin to the older 1017 snapshot.
 
 ## Getting the FIREBASE_SERVICE_ACCOUNT value
 
