@@ -1,21 +1,20 @@
 // ═══════════════════════════════════════════════════════════════════════════
-//  TeachMate AutoMark — Backend Proxy (Render)
+//  TeachMate AutoMark — DeepSeek Backend Proxy (Render)
 //
-//  Purpose: hold the OpenRouter API key server-side so it never touches the
-//  frontend / GitHub. The AutoMark.html module calls this server instead of
-//  calling OpenRouter directly.
+//  Purpose: hold the DeepSeek API key server-side so it never touches the
+//  frontend / GitHub. AutoMark.html calls this server for vision and grading.
 //
 //  Security model:
 //   - Every request must include a valid Firebase ID token (Authorization:
 //     Bearer <token>) from a signed-in TeachMate user. We verify it with
 //     firebase-admin, so a stranger who finds this URL can't spend your
-//     OpenRouter credits.
+//     DeepSeek API credits.
 //   - A simple per-user in-memory rate limit stops one runaway session from
 //     burning through your quota. It resets on redeploy — that's fine, it's
 //     just a safety net, not billing-grade metering.
 //
 //  Environment variables you must set in Render's dashboard:
-//   OPENROUTER_API_KEY          - your OpenRouter key (never in git)
+//   DEEPSEEK_API_KEY             - your DeepSeek API key (never in git)
 //   FIREBASE_SERVICE_ACCOUNT    - the full service account JSON, as a single
 //                                  line string (see deploy notes below)
 //   ALLOWED_ORIGIN               - your frontend's origin, e.g.
@@ -98,16 +97,20 @@ app.post('/api/vision', requireAuth, async (req, res) => {
   if (!imageDataUrl || !userPrompt) {
     return res.status(400).json({ error: 'imageDataUrl and userPrompt are required.' });
   }
-  const chosenModel = model || 'google/gemini-2.5-flash';
+  // Official DeepSeek API model alias. DeepSeek currently maps this alias
+  // to its latest V4.1 Flash release; OpenRouter model slugs are not accepted.
+  const chosenModel = 'deepseek-flash';
+
+  if (!process.env.DEEPSEEK_API_KEY) {
+    return res.status(503).json({ error: 'DeepSeek API key is not configured on the server.' });
+  }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        'HTTP-Referer': allowedOrigin !== '*' ? allowedOrigin : 'https://teachmate.app',
-        'X-Title': 'TeachMate AutoMark',
+        'Authorization': `Bearer ${process.env.DEEPSEEK_API_KEY}`, 
       },
       body: JSON.stringify({
         model: chosenModel,
@@ -128,15 +131,15 @@ app.post('/api/vision', requireAuth, async (req, res) => {
 
     const data = await response.json();
     if (!response.ok) {
-      console.error('[AutoMark Backend] OpenRouter error:', JSON.stringify(data));
-      return res.status(502).json({ error: 'OpenRouter request failed.', detail: data.error || data });
+      console.error('[AutoMark Backend] DeepSeek error:', JSON.stringify(data));
+      return res.status(502).json({ error: 'DeepSeek request failed.', detail: data.error || data });
     }
     const raw = data.choices?.[0]?.message?.content ?? '';
     const finishReason = data.choices?.[0]?.finish_reason ?? null;
     return res.json({ raw, finishReason });
   } catch (err) {
     console.error('[AutoMark Backend] /api/vision error:', err.message);
-    return res.status(500).json({ error: 'Server error calling OpenRouter.' });
+    return res.status(500).json({ error: 'Server error calling DeepSeek.' });
   }
 });
 
@@ -152,16 +155,20 @@ app.post('/api/grade', requireAuth, async (req, res) => {
   if (!userPrompt) {
     return res.status(400).json({ error: 'userPrompt is required.' });
   }
-  const chosenModel = model || 'google/gemini-2.5-flash';
+  // Official DeepSeek API model alias. DeepSeek currently maps this alias
+  // to its latest V4.1 Flash release; OpenRouter model slugs are not accepted.
+  const chosenModel = 'deepseek-flash';
+
+  if (!process.env.DEEPSEEK_API_KEY) {
+    return res.status(503).json({ error: 'DeepSeek API key is not configured on the server.' });
+  }
 
   try {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const response = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${process.env.OPENROUTER_API_KEY}`,
-        'HTTP-Referer': allowedOrigin !== '*' ? allowedOrigin : 'https://teachmate.app',
-        'X-Title': 'TeachMate AutoMark',
+        'Authorization': `Bearer ${process.env.DEEPSEEK_API_KEY}`, 
       },
       body: JSON.stringify({
         model: chosenModel,
@@ -176,15 +183,15 @@ app.post('/api/grade', requireAuth, async (req, res) => {
 
     const data = await response.json();
     if (!response.ok) {
-      console.error('[AutoMark Backend] OpenRouter error:', JSON.stringify(data));
-      return res.status(502).json({ error: 'OpenRouter request failed.', detail: data.error || data });
+      console.error('[AutoMark Backend] DeepSeek error:', JSON.stringify(data));
+      return res.status(502).json({ error: 'DeepSeek request failed.', detail: data.error || data });
     }
     const raw = data.choices?.[0]?.message?.content ?? '';
     const finishReason = data.choices?.[0]?.finish_reason ?? null;
     return res.json({ raw, finishReason });
   } catch (err) {
     console.error('[AutoMark Backend] /api/grade error:', err.message);
-    return res.status(500).json({ error: 'Server error calling OpenRouter.' });
+    return res.status(500).json({ error: 'Server error calling DeepSeek.' });
   }
 });
 
