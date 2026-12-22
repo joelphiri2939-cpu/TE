@@ -22,6 +22,8 @@
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
+const mountIndependent = require('./independent');
+const { scopeRoot, isWorkspaceId } = mountIndependent;
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
 const TYPES = {
@@ -271,7 +273,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     return recent.length > max;
   }
   const rateLimit = (name, max) => (req, res, next) => {
-    if (hit(name, req.user ? req.user.uid : req.ip, max)) {
+    if (hit(name, req.user ? req.user.uid : req.account ? req.account.uid : req.ip, max)) {
       res.set('Retry-After', '30');
       return next(new HttpError(429, 'rate_limited', 'Too many requests. Wait a moment and try again.'));
     }
@@ -279,7 +281,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   };
 
   // ── audit trail (written by this server only; Firestore rules deny clients) ─
-  const auditCollection = (schoolId) => db().collection(`schools/${schoolId}/homeworkAudit`);
+  const auditCollection = (schoolId) => db().collection(`${scopeRoot(schoolId)}/homeworkAudit`);
   function auditEntry(tx, u, type, fields) {
     const ref = auditCollection(u.schoolId).doc();
     tx.set(ref, Object.assign({
@@ -336,20 +338,46 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   };
 
   // ── who is calling ────────────────────────────────────────────────────────
+  // Verifies the Firebase ID token only. Shared by requireUser (school or independent workspace)
+  // and requireAccount (account-level routes such as activating an independent workspace).
+  async function verifyBearer(req) {
+    const header = req.headers.authorization || '';
+    if (!header.startsWith('Bearer ')) throw new HttpError(401, 'auth', 'Missing Authorization: Bearer <idToken> header.');
+    let decoded;
+    try { decoded = await admin.auth().verifyIdToken(header.slice(7)); }
+    catch (e) { throw new HttpError(401, 'auth', 'Invalid or expired sign-in. Please sign in again.'); }
+    if (decoded.firebase && decoded.firebase.sign_in_provider === 'anonymous') throw new HttpError(403, 'forbidden', 'Sign in with a TeachMate account.');
+    if (limited(decoded.uid)) throw new HttpError(429, 'rate_limited', 'Too many requests. Wait a minute and try again.');
+    return decoded;
+  }
+
+  async function requireAccount(req, res, next) {
+    try {
+      const decoded = await verifyBearer(req);
+      req.account = { uid: decoded.uid, email: String(decoded.email || ''), name: String(decoded.name || '') };
+      next();
+    } catch (e) { next(e); }
+  }
+
+  let independent = null; // set below, once the helpers it needs exist
+
   async function requireUser(req, res, next) {
     try {
-      const header = req.headers.authorization || '';
-      if (!header.startsWith('Bearer ')) throw new HttpError(401, 'auth', 'Missing Authorization: Bearer <idToken> header.');
-      let decoded;
-      try { decoded = await admin.auth().verifyIdToken(header.slice(7)); }
-      catch (e) { throw new HttpError(401, 'auth', 'Invalid or expired sign-in. Please sign in again.'); }
-      if (decoded.firebase && decoded.firebase.sign_in_provider === 'anonymous') throw new HttpError(403, 'forbidden', 'Sign in with a school account.');
-      if (limited(decoded.uid)) throw new HttpError(429, 'rate_limited', 'Too many requests. Wait a minute and try again.');
+      const decoded = await verifyBearer(req);
+      // An independent teacher's workspace (or a student's membership in one) is selected with X-TM-Workspace.
+      // Without that header the original school behaviour below runs exactly as before.
+      const workspace = String(req.headers['x-tm-workspace'] || '').trim();
+      if (workspace) {
+        req.user = await independent.resolveWorkspace(decoded, workspace, String(req.headers['x-tm-class'] || '').trim());
+        return next();
+      }
       const profileSnap = await db().doc(`users/${decoded.uid}`).get();
       if (!profileSnap.exists) throw new HttpError(403, 'forbidden', 'No school profile for this account.');
       const p = profileSnap.data();
       req.user = { uid: decoded.uid, role: String(p.role || ''), schoolId: String(p.schoolId || ''), accountStatus: String(p.accountStatus || ''), studentId: String(p.studentId || ''), officialStudentId: String(p.officialStudentId || ''), classId: String(p.classId || ''), name: String(p.name || p.fullName || p.displayName || '').slice(0, 100) };
       if (!req.user.schoolId) throw new HttpError(403, 'forbidden', 'This account is not linked to a school.');
+      // users/{uid}.schoolId can be edited by the account holder, so it must never be allowed to point at an independent workspace.
+      if (isWorkspaceId(req.user.schoolId)) throw new HttpError(403, 'forbidden', 'This account is not linked to a school.');
       next();
     } catch (e) { next(e); }
   }
@@ -361,7 +389,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   const requirePublisher = (u) => { if (!isTeacher(u)) throw new HttpError(403, 'forbidden', 'Only active teachers can publish assignments.'); };
   const requireLeader = (u) => { if (!isLeader(u)) throw new HttpError(403, 'forbidden', 'Only an authorized school leader can manage student login credentials.'); };
   const classKey = (value) => String(value || '').trim().toLowerCase().replace(/_/g, ' ').replace(/\s+/g, ' ');
-  const studentRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/students/${studentId}`);
+  const studentRef = (schoolId, studentId) => db().doc(`${scopeRoot(schoolId)}/students/${studentId}`);
   const studentCredentialsRef = (schoolId, studentId) => db().doc(`schools/${schoolId}/studentHomeworkCredentials/${studentId}`);
   const activeSchool = (data) => {
     const status = String(data.status || '').trim().toLowerCase();
@@ -389,17 +417,19 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const official = String(data.studentId || direct.id).trim();
       if (official === id) return { ref: direct.ref, docId: direct.id, data, officialId: official };
     }
-    const matches = await db().collection(`schools/${schoolId}/students`).where('studentId', '==', id).limit(2).get();
+    const matches = await db().collection(`${scopeRoot(schoolId)}/students`).where('studentId', '==', id).limit(2).get();
     if (matches.size !== 1) return null;
     const doc = matches.docs[0];
     return { ref: doc.ref, docId: doc.id, data: doc.data(), officialId: String(doc.data().studentId || doc.id).trim() };
   }
   const studentIsActive = (student) => !['inactive', 'withdrawn', 'archived', 'suspended'].includes(String(student.status || '').trim().toLowerCase());
 
-  const studentSubcollection = (u, name) => `schools/${u.schoolId}/students/${u.studentId}/${name}`;
+  const studentSubcollection = (u, name) => `${scopeRoot(u.schoolId)}/students/${u.studentId}/${name}`;
 
   async function verifyStudentRecord(u) {
     if (!isStudent(u)) throw new HttpError(403, 'forbidden', 'This operation is only available to an active student account.');
+    // Independent workspace: requireUser has just checked the active membership and class from the stored records.
+    if (isWorkspaceId(u.schoolId)) return { studentId: u.studentId, name: u.name, classId: u.classId, className: u.className || u.classId, status: 'active' };
     const snap = await studentRef(u.schoolId, u.studentId).get();
     if (!snap.exists) throw new HttpError(403, 'forbidden', 'The student record is no longer active.');
     const student = snap.data();
@@ -421,13 +451,13 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     return false;
   }
 
-  const assignmentDoc = (schoolId, id) => db().doc(`schools/${schoolId}/assignments/${id}`);
-  const uploadDoc = (schoolId, publishId) => db().doc(`schools/${schoolId}/assignmentUploads/${publishId}`);
-  const keyFor = (schoolId, aid, publishId, rid) => `schools/${schoolId}/assignments/${aid}/${publishId}/${rid}`;
+  const assignmentDoc = (schoolId, id) => db().doc(`${scopeRoot(schoolId)}/assignments/${id}`);
+  const uploadDoc = (schoolId, publishId) => db().doc(`${scopeRoot(schoolId)}/assignmentUploads/${publishId}`);
+  const keyFor = (schoolId, aid, publishId, rid) => `${scopeRoot(schoolId)}/assignments/${aid}/${publishId}/${rid}`;
   const ids = (...values) => values.forEach((v) => { if (typeof v !== 'string' || !ID.test(v)) throw bad('A request id is missing or malformed.'); });
 
   async function uploadsFor(schoolId, assignmentId) {
-    const snap = await db().collection(`schools/${schoolId}/assignmentUploads`).where('assignmentId', '==', assignmentId).get();
+    const snap = await db().collection(`${scopeRoot(schoolId)}/assignmentUploads`).where('assignmentId', '==', assignmentId).get();
     return snap.docs.map((d) => ({ ref: d.ref, id: d.id, ...d.data() }));
   }
   async function dropUpload(rec) {
@@ -436,6 +466,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   }
 
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
+  independent = mountIndependent({ app, admin, db, HttpError, bad, wrap, rateLimit, hit, now, crypto, requireAccount });
 
   app.get('/', (req, res) => res.json({ status: 'ok', service: 'teachmate-homework-backend' }));
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
@@ -618,7 +649,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   app.get('/homework/assignments', requireUser, wrap(async (req, res) => {
     const u = req.user; const student = await verifyStudentRecord(u);
     const pageSize = Math.max(1, Math.min(20, Number(req.query.limit) || 20));
-    const collectionRef = db().collection(`schools/${u.schoolId}/assignments`);
+    const collectionRef = db().collection(`${scopeRoot(u.schoolId)}/assignments`);
     let query = collectionRef.where('className', '==', String(student.classId || student.class || u.classId)).orderBy('dueAt', 'desc');
     if (req.query.cursor) {
       const cursorSnap = await collectionRef.doc(String(req.query.cursor)).get();
@@ -721,7 +752,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const sRef = db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId);
     const draftRef = db().doc(studentSubcollection(u, 'homeworkDrafts') + '/' + assignmentId);
     const indexId = crypto.createHash('sha256').update(assignmentId + ':' + u.studentId).digest('hex');
-    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${indexId}`);
+    const indexRef = db().doc(`${scopeRoot(u.schoolId)}/homeworkSubmissionIndex/${indexId}`);
     const receipt = await db().runTransaction(async (tx) => {
       const aSnap = await tx.get(aRef); const sSnap = await tx.get(sRef); const indexSnap = await tx.get(indexRef);
       if (sSnap.exists) {
@@ -802,7 +833,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     ids(req.params.assignmentId);
     const assignment = await teacherAssignmentFor(u, req.params.assignmentId);
     const limit = Math.max(1, Math.min(50, Number(req.query.limit) || 25));
-    const index = db().collection(`schools/${u.schoolId}/homeworkSubmissionIndex`);
+    const index = db().collection(`${scopeRoot(u.schoolId)}/homeworkSubmissionIndex`);
     let query = index.where('assignmentId', '==', assignment.id).orderBy('receivedAt', 'desc');
     if (req.query.cursor) {
       const cursorId = String(req.query.cursor);
@@ -831,7 +862,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       const legacy = await db().collectionGroup('homeworkSubmissions')
         .where('assignmentId', '==', assignment.id).limit(250).get();
       const matching = legacy.docs.filter((d) =>
-        d.id === assignment.id && d.ref.path.startsWith(`schools/${u.schoolId}/students/`) &&
+        d.id === assignment.id && d.ref.path.startsWith(`${scopeRoot(u.schoolId)}/students/`) &&
         d.ref.parent.parent && d.ref.parent.parent.id === d.data().studentId
       );
       const legacyRows = await Promise.all(matching.map(async (d) => {
@@ -872,14 +903,14 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     ids(req.params.assignmentId, req.params.studentId);
     const assignment = await teacherAssignmentFor(u, req.params.assignmentId, 'open_submission');
     const studentId = req.params.studentId;
-    const ref = db().doc(`schools/${u.schoolId}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
+    const ref = db().doc(`${scopeRoot(u.schoolId)}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
     const snap = await ref.get();
     if (!snap.exists || snap.data().assignmentId !== req.params.assignmentId || snap.data().studentId !== studentId) {
       throw new HttpError(404, 'not_found', 'That student has not submitted this assignment.');
     }
-    const keySnap = await db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
-    const indexSnap = await db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`).get();
-    const versionsSnap = await db().collection(`schools/${u.schoolId}/students/${studentId}/homeworkResults/${assignment.id}/versions`).orderBy('version', 'desc').limit(20).get();
+    const keySnap = await db().doc(`${scopeRoot(u.schoolId)}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
+    const indexSnap = await db().doc(`${scopeRoot(u.schoolId)}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`).get();
+    const versionsSnap = await db().collection(`${scopeRoot(u.schoolId)}/students/${studentId}/homeworkResults/${assignment.id}/versions`).orderBy('version', 'desc').limit(20).get();
     const x = snap.data();
     const student = indexSnap.exists ? indexSnap.data() : {};
     const guide = keySnap.exists && Array.isArray(keySnap.data().questions) ? keySnap.data().questions : [];
@@ -941,7 +972,7 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 0) throw bad('The version number is invalid.');
       expectedVersion = body.expectedVersion;
     }
-    const keySnap = await db().doc(`schools/${u.schoolId}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
+    const keySnap = await db().doc(`${scopeRoot(u.schoolId)}/teachers/${assignment.teacherId}/assignmentKeys/${assignment.id}`).get();
     if (!keySnap.exists || !Array.isArray(keySnap.data().questions)) throw new HttpError(409, 'conflict', 'The teacher marking guide is unavailable for this assignment.');
     const guide = keySnap.data().questions;
     const totalPossible = guide.reduce((s, q) => s + (Number(q && q.marks) || 0), 0);
@@ -963,9 +994,9 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const percentage = round2(score / totalPossible * 100);
     const hash = contentHash(cleanMarks, cleanPartMarks, cleanFeedback, overall, shareModelAnswers);
 
-    const submissionRef = db().doc(`schools/${u.schoolId}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
-    const indexRef = db().doc(`schools/${u.schoolId}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`);
-    const resultPath = `schools/${u.schoolId}/students/${studentId}/homeworkResults/${assignment.id}`;
+    const submissionRef = db().doc(`${scopeRoot(u.schoolId)}/students/${studentId}/homeworkSubmissions/${assignment.id}`);
+    const indexRef = db().doc(`${scopeRoot(u.schoolId)}/homeworkSubmissionIndex/${sha(assignment.id + ':' + studentId)}`);
+    const resultPath = `${scopeRoot(u.schoolId)}/students/${studentId}/homeworkResults/${assignment.id}`;
     const serverTime = admin.firestore.FieldValue.serverTimestamp();
 
     const outcome = await db().runTransaction(async (tx) => {
@@ -1291,8 +1322,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
   }));
 
   // ── handwritten answers: private photos ─────────────────────────────────────
-  const photoManifestRef = (schoolId, studentId, assignmentId) => db().doc(`schools/${schoolId}/students/${studentId}/homeworkPhotos/${assignmentId}`);
-  const photoKeyFor = (schoolId, assignmentId, studentId, id) => `schools/${schoolId}/answer-photos/${assignmentId}/${studentId}/${id}`;
+  const photoManifestRef = (schoolId, studentId, assignmentId) => db().doc(`${scopeRoot(schoolId)}/students/${studentId}/homeworkPhotos/${assignmentId}`);
+  const photoKeyFor = (schoolId, assignmentId, studentId, id) => `${scopeRoot(schoolId)}/answer-photos/${assignmentId}/${studentId}/${id}`;
   const photoList = (value, max) => {
     if (!Array.isArray(value) || !value.length || value.length > max || value.some((x) => typeof x !== 'string' || !PHOTO_ID.test(x))) throw bad('Between 1 and ' + max + ' valid photo ids are expected.');
     return Array.from(new Set(value));
@@ -1416,7 +1447,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
       if ((await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId).get()).exists) {
         throw new HttpError(409, 'closed', 'This homework has already been handed in.');
       }
-      stage(req, 'registration');
+
+stage(req, 'registration');
       const mRef = photoManifestRef(u.schoolId, u.studentId, assignmentId);
       const snap = await mRef.get();
       const manifestData = snap.exists ? snap.data() : null;
@@ -1524,7 +1556,7 @@ app.post('/homework/answer-photos/verify', photoLog('verify'), requireUser, rate
     ids(req.params.assignmentId, req.params.studentId);
     await teacherAssignmentFor(u, req.params.assignmentId, 'student_photos');
     const wanted = photoList((req.body || {}).photoIds, PHOTO.perAssignment);
-    const sub = await db().doc(`schools/${u.schoolId}/students/${req.params.studentId}/homeworkSubmissions/${req.params.assignmentId}`).get();
+    const sub = await db().doc(`${scopeRoot(u.schoolId)}/students/${req.params.studentId}/homeworkSubmissions/${req.params.assignmentId}`).get();
     if (!sub.exists) throw new HttpError(404, 'not_found', 'That submission could not be found.');
     const handedIn = new Set(photoIdsIn(sub.data().answers || {}));
     const snap = await photoManifestRef(u.schoolId, req.params.studentId, req.params.assignmentId).get();
@@ -1618,3 +1650,4 @@ if (require.main === module) {
   app.listen(process.env.PORT || 3000, () => console.log('[Homework Backend] listening'));
 }                                                                                                           
  
+      
