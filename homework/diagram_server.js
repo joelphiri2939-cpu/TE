@@ -40,6 +40,7 @@
     options = options || {};
     const baseUrl = String(options.baseUrl || '').replace(/\/+$/, '');
     const getIdToken = options.getIdToken;
+    const getHeaders = typeof options.getHeaders === 'function' ? options.getHeaders : function () { return {}; };
 
     function isConfigured() { return !!baseUrl && typeof getIdToken === 'function'; }
 
@@ -55,7 +56,7 @@
       }).then(function (token) {
         return global.fetch(baseUrl + path, {
           method: method,
-          headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+          headers: Object.assign({ Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, getHeaders()),
           body: body === undefined ? undefined : JSON.stringify(body)
         }).catch(function (cause) { throw makeError('network', 'Could not reach the TeachMate homework service.', cause); });
       }).then(function (response) {
