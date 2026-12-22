@@ -3,7 +3,7 @@
 // so live data is never served stale. Bump CACHE_VERSION on every deploy so
 // old caches get cleaned up and users get the new build.
 
-const CACHE_VERSION = 'teachmate-v40';
+const CACHE_VERSION = 'teachmate-v41';
 const CACHE_NAME = `${CACHE_VERSION}-shell`;
 
 // Add every file that makes up the app shell. Keep this list in sync with
@@ -28,6 +28,13 @@ const APP_SHELL = [
   './homework/authoring.js',
   './homework/data.js',
   './homework/authoring.css',
+  './independent-teacher/independent-teacher.js',
+  './independent-teacher/independent-teacher.css',
+  './independent-teacher/data.js',
+  './independent-teacher/dashboard.js',
+  './independent-teacher/classes.js',
+  './independent-teacher/students.js',
+  './independent-teacher/joining-code.js',
   './homework/Paper/paper-viewer.js',
   './homework/Paper/paper-viewer.css',
   './homework/Paper/Vendor/pdf.min.js',
