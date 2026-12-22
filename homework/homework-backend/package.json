@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/marking.test.js ../test/photos.test.js"
+    "test": "node --test test/marking.test.js test/independent.test.js ../test/photos.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.900.0",
