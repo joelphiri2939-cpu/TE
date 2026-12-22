@@ -89,6 +89,10 @@
     state.onError = typeof config.onError === 'function' ? config.onError : null;
     state.server = config.diagramServer || Server.create({
       baseUrl: config.backendUrl,
+      getHeaders: function () {
+        const c = state.getContext && state.getContext();
+        return c && isWorkspace(c.schoolId) ? { 'X-TM-Workspace': String(c.schoolId) } : {};
+      },
       getIdToken: function () {
         if (!state.auth || !state.auth.currentUser) return Promise.reject(makeError('auth', 'Please sign in again.'));
         return state.auth.currentUser.getIdToken();
@@ -108,8 +112,11 @@
     if (state.auth && (!state.auth.currentUser || state.auth.currentUser.uid !== ctx.teacherId)) throw makeError('auth', 'Please sign in again.');
     return { schoolId: String(ctx.schoolId), teacherId: String(ctx.teacherId), role: ctx.role || '' };
   }
-  const assignmentRef = function (schoolId, id) { return state.api.doc(state.db, 'schools', schoolId, 'assignments', id); };
-  const keyRef = function (schoolId, teacherId, id) { return state.api.doc(state.db, 'schools', schoolId, 'teachers', teacherId, 'assignmentKeys', id); };
+  // A school keeps its own path. An independent teacher's workspace id ("ind:<uid>") has its own root.
+  const isWorkspace = function (schoolId) { return String(schoolId).indexOf('ind:') === 0; };
+  const rootPath = function (schoolId) { return isWorkspace(schoolId) ? ['independentTeachers', String(schoolId).slice(4)] : ['schools', schoolId]; };
+  const assignmentRef = function (schoolId, id) { return state.api.doc.apply(state.api, [state.db].concat(rootPath(schoolId), ['assignments', id])); };
+  const keyRef = function (schoolId, teacherId, id) { return state.api.doc.apply(state.api, [state.db].concat(rootPath(schoolId), ['teachers', teacherId, 'assignmentKeys', id])); };
 
   function canPublish() {
     if (state.status !== 'ready' || !state.server.isConfigured()) return false;
@@ -120,7 +127,7 @@
 
   function buildQuery(me, filters) {
     const api = state.api;
-    const coll = api.collection(state.db, 'schools', me.schoolId, 'assignments');
+    const coll = api.collection.apply(api, [state.db].concat(rootPath(me.schoolId), ['assignments']));
     const wanted = [].concat(filters.status || LIVE).filter(function (s) { return LIVE.indexOf(s) >= 0; });
     const mine = filters.scope === 'mine' || (!filters.scope && !filters.status && filters.teacherId === me.teacherId);
     // One server-side constraint only (so no composite indexes are needed); the rest is filtered below.
