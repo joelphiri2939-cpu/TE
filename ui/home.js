@@ -379,6 +379,7 @@
       if (id === '_automark') openAutoMark();
       else if (id === '_planner') clickLegacy('openPlannerBtn');
       else if (id === '_notes') openNotes();
+      else if (id === '_independent') { if (window.TMIndependentUI) window.TMIndependentUI.openFromHome(); }
       else openSection(id);
     }
     var name = eng.name || 'Teacher';
@@ -402,6 +403,7 @@
     tools.splice(3, 0, eng.autoMarkOn ? AUTOMARK : Object.assign({}, AUTOMARK, { d: '🔒 Premium: ask your school administrator' }));
     if (eng.plannerOn) tools.push({ id: '_planner', n: 'book', t: 'Lesson Planner', d: 'Plan lessons in the Zambian format', c: 'var(--tm-violet)', i: 'var(--tm-violet-i)' });
     tools.push({ id: '_notes', n: 'note', t: 'Teaching Notes', d: 'Lesson ideas, key points and reminders', c: 'var(--tm-mint)', i: 'var(--tm-mint-i)' });
+    if (window.TMIndependentUI) tools.push({ id: '_independent', n: 'users', t: 'Independent Workspace', d: 'Your own students, with a personal joining code', c: 'var(--tm-pink)', i: 'var(--tm-pink-i)' });
 
     return html`<div class="tmx">
       <aside class="tmx-side" aria-label="Main navigation">
