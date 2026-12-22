@@ -172,6 +172,7 @@
 
       const Authoring = authoringModule.createComponent(React, htm.bind(h), {
         context: getContext(),
+        classes: Array.isArray(getContext().classes) ? getContext().classes : undefined, // independent workspaces list their own classes
         schoolName: config.services.schoolName || '',
         publisher: data ? {
           available: function () { return data.canPublish(); },
