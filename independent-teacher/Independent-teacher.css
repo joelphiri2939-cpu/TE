@@ -1,0 +1,84 @@
+/* TeachMate — Independent Teacher Workspace. Everything is scoped to #tmi-root so the school app is unaffected. */
+html.tmi-open, html.tmi-open body { overflow: hidden; }
+#tmi-root { --ink: #14181b; --muted: #5b646b; --line: #dfe3e6; --paper: #f4f5f1; --card: #fff; --lime: #b8f23a; --lime-d: #6aa800;
+  position: fixed; inset: 0; z-index: 940; display: none; flex-direction: column; background: var(--paper); color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; text-align: left; -webkit-text-fill-color: currentColor; }
+#tmi-root *, #tmi-root *::before, #tmi-root *::after { box-sizing: border-box; }
+#tmi-root h2, #tmi-root h3 { background: none; -webkit-text-fill-color: currentColor; color: var(--ink); margin: 0; text-transform: none; letter-spacing: 0; text-shadow: none; }
+#tmi-root h2 { font-size: 22px; line-height: 1.2; text-align: left; }
+#tmi-root h3 { font-size: 16px; text-align: left; }
+#tmi-root p { margin: 0; color: inherit; }
+#tmi-root button { font: inherit; width: auto; min-height: 44px; margin: 0; letter-spacing: 0; text-transform: none; box-shadow: none; transform: none; cursor: pointer; touch-action: manipulation; }
+#tmi-root button::after { content: none; }
+#tmi-root button:disabled { opacity: .55; cursor: wait; }
+#tmi-root :focus-visible { outline: 3px solid var(--lime-d); outline-offset: 2px; }
+
+.tmi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: var(--ink); color: #fff; flex: none; }
+.tmi-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tmi-brand strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; }
+.tmi-badge { background: var(--lime); color: var(--ink); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding: 3px 8px; border-radius: 99px; }
+.tmi-head-actions { display: flex; gap: 6px; flex: none; }
+#tmi-root .tmi-switch { min-height: 36px; padding: 0 12px; border-radius: 99px; border: 1px solid rgba(255,255,255,.35); background: transparent; color: #fff; font-size: 13px; }
+
+.tmi-tabs { display: flex; gap: 4px; padding: 8px 10px; overflow-x: auto; background: #fff; border-bottom: 1px solid var(--line); flex: none; scrollbar-width: none; }
+.tmi-tabs::-webkit-scrollbar { display: none; }
+#tmi-root .tmi-tab { flex: none; border: 0; background: transparent; color: var(--muted); padding: 0 14px; border-radius: 99px; font-weight: 600; position: relative; }
+#tmi-root .tmi-tab.is-on { background: var(--ink); color: #fff; }
+.tmi-dot { display: inline-block; margin-left: 6px; min-width: 18px; padding: 0 5px; border-radius: 99px; background: #e5484d; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+
+.tmi-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 14px; width: 100%; max-width: 760px; margin: 0 auto; }
+.tmi-stack { display: grid; gap: 12px; }
+.tmi-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; display: grid; gap: 10px; }
+.tmi-hero { background: var(--ink); border-color: var(--ink); }
+#tmi-root .tmi-hero h2, #tmi-root .tmi-hero p { color: #fff; }
+.tmi-eyebrow { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--lime-d); }
+.tmi-hero .tmi-eyebrow { color: var(--lime); }
+.tmi-lead, .tmi-muted { color: var(--muted); }
+#tmi-root .tmi-hero .tmi-lead { color: #c9d0d4; }
+.tmi-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tmi-between { justify-content: space-between; }
+.tmi-loading { color: var(--muted); padding: 24px 4px; }
+.tmi-error { color: #b42318; min-height: 0; }
+.tmi-error:empty { display: none; }
+.tmi-warn { color: #8a5300; background: #fff4d6; border-radius: 10px; padding: 8px 10px; }
+
+#tmi-root .tmi-btn { border: 1px solid var(--ink); background: #fff; color: var(--ink); padding: 0 16px; border-radius: 12px; font-weight: 600; }
+#tmi-root .tmi-btn-primary { background: var(--lime); border-color: var(--ink); }
+#tmi-root .tmi-link { background: none; border: 0; color: var(--ink); text-decoration: underline; justify-self: start; }
+
+.tmi-field { display: grid; gap: 4px; }
+.tmi-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: none; letter-spacing: 0; }
+.tmi-field small { color: var(--muted); }
+#tmi-root input, #tmi-root textarea { width: 100%; font: inherit; color: var(--ink); background: #fff; border: 1px solid #c9cfd3; border-radius: 12px; padding: 10px 12px; min-height: 44px; margin: 0; }
+#tmi-root input:disabled { background: #f0f2f3; color: var(--muted); }
+
+.tmi-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#tmi-root .tmi-stat { display: grid; gap: 2px; justify-items: start; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); text-align: left; }
+.tmi-stat strong { font-size: 26px; line-height: 1; }
+.tmi-stat span { font-size: 12px; color: var(--muted); }
+
+.tmi-code { background: #fff; border: 2px solid var(--ink); }
+.tmi-code.is-off { border-style: dashed; opacity: .85; }
+.tmi-code-value { font: 700 30px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; word-break: break-all; background: var(--lime); padding: 12px; border-radius: 12px; text-align: center; }
+
+.tmi-class-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.tmi-class.is-archived { opacity: .7; }
+.tmi-pill { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 99px; background: #eef0f2; color: var(--ink); white-space: nowrap; }
+.tmi-pill-pending { background: #fff4d6; } .tmi-pill-active { background: #e3f6c2; } .tmi-pill-rejected, .tmi-pill-revoked { background: #fde4e4; }
+.tmi-student-class { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--line); }
+.tmi-student-class .tmi-pill { margin-left: 8px; }
+
+.tmi-seg { display: flex; gap: 4px; padding: 4px; background: #e9ecee; border-radius: 12px; flex-wrap: wrap; }
+#tmi-root .tmi-seg-btn { flex: 1; border: 0; background: transparent; border-radius: 9px; padding: 0 10px; font-weight: 600; color: var(--muted); }
+#tmi-root .tmi-seg-btn.is-on { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+.tmi-empty { text-align: center; padding: 28px 12px; display: grid; gap: 6px; color: var(--muted); }
+.tmi-empty strong { color: var(--ink); }
+.tmi-toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 10px 16px; border-radius: 12px; z-index: 100001; max-width: 90vw; }
+.tmi-toast.is-error { background: #b42318; }
+.tmi-hw { min-width: 0; }
+.tmi-hw #homework-root { display: block; }
+
+/* Sign-in screen option */
+.tmi-auth-opt { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: 14px; text-align: left; cursor: pointer; }
+.tmi-auth-opt input { width: 20px; height: 20px; flex: none; margin: 0; }
