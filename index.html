@@ -4798,8 +4798,9 @@ async function setIndexedDB(storeName, key, value) {
         request = store.put(value, key);
       }
     }
-    request.onsuccess = () => resolve();
-    request.onerror   = () => reject(request.error);
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => reject(transaction.error || request.error || new Error('IndexedDB write failed'));
+    transaction.onabort = () => reject(transaction.error || request.error || new Error('IndexedDB write aborted'));
   });
 }
 
@@ -4816,14 +4817,15 @@ function deleteIndexedDB(storeName, key) {
   const store = transaction.objectStore(storeName);
   return new Promise((resolve, reject) => {
     const req = store.delete(key);
-    req.onsuccess = () => resolve();
-    req.onerror   = () => {
+    transaction.oncomplete = () => resolve();
+    transaction.onerror = () => {
       console.error(
         `IndexedDB DELETE error [${storeName}]`,
-        req.error?.name, req.error?.message, req.error?.code
+        transaction.error?.name, transaction.error?.message, transaction.error?.code
       );
-      reject(req.error);
+      reject(transaction.error || req.error);
     };
+    transaction.onabort = () => reject(transaction.error || req.error || new Error('IndexedDB delete aborted'));
   });
 }
 
@@ -4990,10 +4992,11 @@ cleanSyncQueue();
 async function addToSyncQueue(path, action, data) {
   if (!db) return console.warn('[SyncEngine] DB not ready — cannot queue');
   try {
-    const store     = db.transaction(['syncQueue'], 'readwrite').objectStore('syncQueue');
-    const id        = Date.now() + Math.random();
-    const safeData  = typeof removeUndefined === 'function' ? removeUndefined(data) : data;
-    const teacherId = auth?.currentUser?.uid || null;
+    const transaction = db.transaction(['syncQueue'], 'readwrite');
+    const store       = transaction.objectStore('syncQueue');
+    const id          = Date.now() + Math.random();
+    const safeData    = typeof removeUndefined === 'function' ? removeUndefined(data) : data;
+    const teacherId   = auth?.currentUser?.uid || null;
 
     store.add({
       id,
@@ -5003,6 +5006,12 @@ async function addToSyncQueue(path, action, data) {
       teacherId,
       timestamp: Date.now(),
       retries:   0
+    });
+
+    await new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error || new Error('Sync queue write failed'));
+      transaction.onabort = () => reject(transaction.error || new Error('Sync queue write aborted'));
     });
     updateSyncStatus('Pending sync', '#ff4e50');
   } catch (e) {
