@@ -4833,7 +4833,7 @@ function deleteIndexedDB(storeName, key) {
 // ──────────────────────────────────────────────────────────────
 async function initIndexedDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('TeachMateDB', 134);
+    const request = indexedDB.open('TeachMateDB', 135);
 
     request.onupgradeneeded = (event) => {
       db = event.target.result;
@@ -4845,7 +4845,7 @@ const defaultStores = [
   'feesConfig', 'messages', 'teachers', 'userProfile', 'syncQueue',
   'attendanceDrafts', 'lessonplans',
   'teacherComments', 'lp_v3_plans',
-  'smsSettings', 'smsLog', 'smsCredits','guardian phone','headteacherComments'
+  'smsSettings', 'smsLog', 'smsCredits','guardian phone','headteacherComments', 'syncQuarantine'
 ];
       
 
@@ -4879,7 +4879,7 @@ const defaultStores = [
         'classes', 'students', 'attendance', 'results', 'fees',
         'feesConfig', 'messages', 'teachers', 'userProfile', 'syncQueue',
         'attendanceHistory', 'attendanceSummary', 'feesHistory',
-        'pendingProfiles', 'attendanceDrafts'
+        'pendingProfiles', 'attendanceDrafts', 'syncQuarantine'
       ];
 
       const missing = requiredStores.filter(name => !db.objectStoreNames.contains(name));
@@ -4913,6 +4913,52 @@ window.dbReady = initIndexedDB();
 window.dbReady.then(() => { console.log('DB READY'); });
 
 
+
+async function quarantineSyncEntry(entry, reason, errorMessage = '') {
+  if (!db || !entry) throw new Error('Cannot quarantine without database and entry');
+  const quarantineId = String(entry.id ?? ('unknown-' + Date.now() + '-' + Math.random()));
+  const record = {
+    ...entry,
+    id: quarantineId,
+    originalQueueId: entry.id ?? null,
+    quarantineReason: String(reason || 'unknown-error'),
+    quarantineMessage: String(errorMessage || '').slice(0, 1000),
+    quarantinedAt: Date.now(),
+    status: 'needs-review'
+  };
+
+  // Persist the complete record first. Only after the transaction commits
+  // may the source queue item be removed.
+  await new Promise((resolve, reject) => {
+    let tx;
+    try {
+      tx = db.transaction(['syncQuarantine'], 'readwrite');
+      tx.objectStore('syncQuarantine').put(record);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('Quarantine transaction failed'));
+    tx.onabort = () => reject(tx.error || new Error('Quarantine transaction aborted'));
+  });
+
+  if (entry.id !== undefined && entry.id !== null) {
+    await deleteIndexedDB('syncQueue', entry.id);
+  }
+  return record;
+}
+
+async function getSyncQuarantineCount() {
+  try {
+    const records = await getIndexedDB('syncQuarantine');
+    return Array.isArray(records) ? records.length : 0;
+  } catch (error) {
+    console.warn('[SyncEngine] Could not read quarantine count:', error);
+    return 0;
+  }
+}
+
 // ──────────────────────────────────────────────────────────────
 //  CLEAN EXISTING SYNC QUEUE
 // ──────────────────────────────────────────────────────────────
@@ -4926,8 +4972,12 @@ async function cleanSyncQueue() {
       ? sanitizeForFirestore(entry.data)
       : entry.data;
     if (!payload || Object.keys(payload).length === 0) {
-      console.warn('[SyncEngine] Deleting empty syncQueue entry:', entry.id);
-      await deleteIndexedDB('syncQueue', entry.id).catch(() => {});
+      console.warn('[SyncEngine] Quarantining empty syncQueue entry:', entry.id);
+      try {
+        await quarantineSyncEntry(entry, 'empty-or-invalid-payload', 'Queue payload is empty after sanitization.');
+      } catch (error) {
+        console.error('[SyncEngine] Could not quarantine empty entry; original retained:', error);
+      }
     }
   }
 }
@@ -4990,6 +5040,9 @@ async function syncData() {
   let syncedCount  = 0;
   let failedCount  = 0;
   let skippedCount = 0;
+  let syncPaused = false;
+  let pauseReason = '';
+  let pauseUntil = 0;
 
   try {
     const user = auth.currentUser;
@@ -5012,7 +5065,11 @@ async function syncData() {
 
     let queue = await getIndexedDB('syncQueue').catch(() => []);
     if (!Array.isArray(queue) || queue.length === 0) {
-      updateSyncStatus('All Data Synced ✓', '#00cc88');
+      const quarantineCount = await getSyncQuarantineCount();
+      updateSyncStatus(
+        quarantineCount ? ('Synced • ' + quarantineCount + ' item(s) need review') : 'All Data Synced ✓',
+        quarantineCount ? '#f59e0b' : '#00cc88'
+      );
       return;
     }
 
@@ -5059,14 +5116,36 @@ async function syncData() {
     const BATCH_SIZE  = 10;
     const BATCH_YIELD = 50;
 
+    syncBatches:
     for (let batchStart = 0; batchStart < queue.length; batchStart += BATCH_SIZE) {
       const batch = queue.slice(batchStart, batchStart + BATCH_SIZE);
 
       for (const entry of batch) {
         if (!entry || !entry.path || !entry.action || !entry.id) {
-          await deleteIndexedDB('syncQueue', entry?.id).catch(() => {});
-          skippedCount++;
+          if (entry?.id !== undefined && entry?.id !== null) {
+            try {
+              await quarantineSyncEntry(entry, 'malformed-queue-entry', 'Missing path, action, or queue ID.');
+              failedCount++;
+            } catch (error) {
+              console.error('[SyncEngine] Malformed entry retained; quarantine failed:', error);
+              syncPaused = true;
+              pauseReason = 'Local storage protection failed';
+              break syncBatches;
+            }
+          } else {
+            console.error('[SyncEngine] Queue entry without usable ID retained:', entry);
+            syncPaused = true;
+            pauseReason = 'Malformed local queue entry';
+            break syncBatches;
+          }
           continue;
+        }
+
+        if (entry.nextAttemptAt && Date.now() < entry.nextAttemptAt) {
+          syncPaused = true;
+          pauseReason = entry.lastError || 'Retry scheduled';
+          pauseUntil = entry.nextAttemptAt;
+          break syncBatches;
         }
 
         // Skip entries queued by a different teacher on this device
@@ -5080,8 +5159,15 @@ async function syncData() {
 
         // Prevent structural injection
         if (pathParts.includes('schools') || pathParts.includes('teachers')) {
-          await deleteIndexedDB('syncQueue', entry.id);
-          skippedCount++;
+          try {
+            await quarantineSyncEntry(entry, 'unsafe-path', 'Queue path contains a protected root segment.');
+            failedCount++;
+          } catch (error) {
+            console.error('[SyncEngine] Unsafe-path entry retained; quarantine failed:', error);
+            syncPaused = true;
+            pauseReason = 'Local storage protection failed';
+            break syncBatches;
+          }
           continue;
         }
 
@@ -5095,8 +5181,15 @@ async function syncData() {
           } else {
             // Teacher trying to write admin-only data — skip it
             _warn(`[SyncEngine] Teacher attempted write to admin-only collection "${collection}". Dropping.`);
-            await deleteIndexedDB('syncQueue', entry.id);
-            skippedCount++;
+            try {
+              await quarantineSyncEntry(entry, 'unauthorized-admin-collection', 'Non-privileged teacher attempted an admin-only write.');
+              failedCount++;
+            } catch (error) {
+              console.error('[SyncEngine] Unauthorized entry retained; quarantine failed:', error);
+              syncPaused = true;
+              pauseReason = 'Local storage protection failed';
+              break syncBatches;
+            }
             continue;
           }
 
@@ -5111,9 +5204,16 @@ async function syncData() {
         }
 
         if (fullParts.length % 2 !== 0) {
-          console.warn('[SyncEngine] Invalid path length. Dropping.', fullParts);
-          await deleteIndexedDB('syncQueue', entry.id);
-          skippedCount++;
+          console.warn('[SyncEngine] Invalid path length; quarantining.', fullParts);
+          try {
+            await quarantineSyncEntry(entry, 'invalid-document-path', 'Resolved Firestore document path has invalid segment count.');
+            failedCount++;
+          } catch (error) {
+            console.error('[SyncEngine] Invalid-path entry retained; quarantine failed:', error);
+            syncPaused = true;
+            pauseReason = 'Local storage protection failed';
+            break syncBatches;
+          }
           continue;
         }
 
@@ -5121,9 +5221,16 @@ async function syncData() {
         try {
           docRef = doc(fdb, ...fullParts);
         } catch (e) {
-          console.error('[SyncEngine] Invalid reference build.', e);
-          await deleteIndexedDB('syncQueue', entry.id);
-          skippedCount++;
+          console.error('[SyncEngine] Invalid reference build; quarantining.', e);
+          try {
+            await quarantineSyncEntry(entry, 'invalid-firestore-reference', e.message);
+            failedCount++;
+          } catch (error) {
+            console.error('[SyncEngine] Invalid-reference entry retained; quarantine failed:', error);
+            syncPaused = true;
+            pauseReason = 'Local storage protection failed';
+            break syncBatches;
+          }
           continue;
         }
 
@@ -5161,19 +5268,91 @@ async function syncData() {
 
         } catch (err) {
           console.error('[SyncEngine] Sync failed for item:', entry.id, err.code, err.message);
+          let code = String(err?.code || err?.name || 'unknown').toLowerCase();
+          if (code.startsWith('firestore/')) code = code.slice(10);
+          if (code.startsWith('firebase/')) code = code.slice(8);
+          const message = String(err?.message || '').slice(0, 1000);
+          const now = Date.now();
 
+          // Quota exhaustion: stop this run and preserve the entry without
+          // consuming retries. The next automatic attempt is delayed 24 hours.
+          if (code === 'resource-exhausted') {
+            entry.lastError = code;
+            entry.lastErrorMessage = message;
+            entry.lastErrorAt = now;
+            entry.nextAttemptAt = now + (24 * 60 * 60 * 1000);
+            try {
+              await setIndexedDB('syncQueue', entry.id, entry);
+              syncPaused = true;
+              pauseReason = 'Server quota reached';
+              pauseUntil = entry.nextAttemptAt;
+            } catch (saveError) {
+              console.error('[SyncEngine] Could not persist quota pause metadata; original queue item remains:', saveError);
+              syncPaused = true;
+              pauseReason = 'Local storage protection failed';
+            }
+            break syncBatches;
+          }
+
+          const temporaryErrors = [
+            'unavailable', 'deadline-exceeded', 'network-request-failed',
+            'aborted', 'internal', 'unknown', 'cancelled'
+          ];
+          if (temporaryErrors.includes(code)) {
+            entry.transientAttempts = (entry.transientAttempts || 0) + 1;
+            entry.lastError = code;
+            entry.lastErrorMessage = message;
+            entry.lastErrorAt = now;
+            const delay = Math.min(
+              15 * 60 * 1000,
+              15000 * Math.pow(2, Math.min(entry.transientAttempts - 1, 6))
+            );
+            entry.nextAttemptAt = now + delay;
+            try {
+              await setIndexedDB('syncQueue', entry.id, entry);
+              syncPaused = true;
+              pauseReason = code;
+              pauseUntil = entry.nextAttemptAt;
+            } catch (saveError) {
+              console.error('[SyncEngine] Could not persist retry metadata; queue item remains:', saveError);
+              syncPaused = true;
+              pauseReason = 'Local storage protection failed';
+            }
+            break syncBatches;
+          }
+
+          // Permanent data/permission failures are quarantined immediately.
+          // Unexpected failures are quarantined after five attempts, never deleted.
           entry.retries = (entry.retries || 0) + 1;
+          entry.lastError = code;
+          entry.lastErrorMessage = message;
+          entry.lastErrorAt = now;
 
-          if (
-            entry.retries >= 5 ||
-            err.code === 'invalid-argument' ||
-            err.code === 'permission-denied'
-          ) {
-            console.warn('[SyncEngine] Evicting toxic payload:', entry.id);
-            await deleteIndexedDB('syncQueue', entry.id);
-            failedCount++;
+          if (code === 'invalid-argument' || code === 'permission-denied' || entry.retries >= 5) {
+            console.warn('[SyncEngine] Quarantining failed queue entry:', entry.id, code);
+            try {
+              await quarantineSyncEntry(entry, code, message);
+              failedCount++;
+            } catch (quarantineError) {
+              console.error('[SyncEngine] Quarantine failed; original queue entry retained:', quarantineError);
+              try {
+                await setIndexedDB('syncQueue', entry.id, entry);
+              } catch (saveError) {
+                console.error('[SyncEngine] Could not persist failure metadata:', saveError);
+              }
+              syncPaused = true;
+              pauseReason = 'Local storage protection failed';
+              break syncBatches;
+            }
           } else {
-            await setIndexedDB('syncQueue', entry.id, entry);
+            try {
+              await setIndexedDB('syncQueue', entry.id, entry);
+            } catch (saveError) {
+              console.error('[SyncEngine] Could not persist failure metadata:', saveError);
+            }
+            syncPaused = true;
+            pauseReason = code;
+            break syncBatches;
           }
         }
       }
@@ -5189,6 +5368,21 @@ async function syncData() {
       `skipped:${skippedCount} of ${totalItems} total`
     );
 
+    if (syncPaused) {
+      const remaining = await getIndexedDB('syncQueue').catch(() => []);
+      const pendingCount = Array.isArray(remaining) ? remaining.length : 0;
+      const when = pauseUntil
+        ? ' Retry after ' + new Date(pauseUntil).toLocaleString() + '.'
+        : ' It will retry when the connection/service is ready.';
+      updateSyncStatus('Sync paused • ' + pendingCount + ' item(s) retained', '#f59e0b');
+      _syncBanner(
+        '⚠️ Sync paused (' + pauseReason + '). ' + pendingCount +
+        ' unsynced item(s) remain safely on this device.' + when,
+        'warning', 8000
+      );
+      return;
+    }
+
     // Pull latest truth from server via Restore Engine.
     // Wrapped in 30s timeout so a slow restore never blocks the finally block.
     if (typeof safeRestore_VB === 'function') {
@@ -5198,15 +5392,25 @@ async function syncData() {
       ]);
     }
 
-    updateSyncStatus('All Data Synced ✓', '#00cc88');
+    const remainingQueue = await getIndexedDB('syncQueue').catch(() => []);
+    const remainingCount = Array.isArray(remainingQueue) ? remainingQueue.length : 0;
+    const quarantineCount = await getSyncQuarantineCount();
+
+    if (remainingCount > 0) {
+      updateSyncStatus('Partially synced • ' + remainingCount + ' pending', '#f59e0b');
+    } else if (quarantineCount > 0) {
+      updateSyncStatus('Synced • ' + quarantineCount + ' item(s) need review', '#f59e0b');
+    } else {
+      updateSyncStatus('All Data Synced ✓', '#00cc88');
+    }
 
     if (failedCount > 0) {
       _syncBanner(
-        `⚠️ ${failedCount} item${failedCount > 1 ? 's' : ''} rejected by the server and removed. ` +
-        `Please re-enter that data.`,
-        'warning', 6000
+        `⚠️ ${failedCount} item${failedCount > 1 ? 's' : ''} moved to local review quarantine. ` +
+        `The original data is preserved for investigation.`,
+        'warning', 7000
       );
-    } else if (syncedCount > 0) {
+    } else if (syncedCount > 0 && remainingCount === 0) {
       _syncBanner(
         `✅ ${syncedCount} item${syncedCount > 1 ? 's' : ''} synced successfully.`,
         'success', 3000
@@ -5265,6 +5469,8 @@ window.debounce          = debounce;
 
 window.addToSyncQueue    = addToSyncQueue;
 window.hasPendingSync    = hasPendingSync;
+window.quarantineSyncEntry = quarantineSyncEntry;
+window.getSyncQuarantineCount = getSyncQuarantineCount;
 window.syncData          = syncData;
 window.triggerSync       = triggerSync;
 window.updateSyncStatus  = updateSyncStatus;
