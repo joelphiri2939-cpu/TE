@@ -23,6 +23,7 @@ const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
 const mountIndependent = require('./independent');
+const createMaintenance = require('./maintenance');
 const { scopeRoot, isWorkspaceId } = mountIndependent;
 
 const LIMITS = { file: 15 * 1024 * 1024, total: 30 * 1024 * 1024, packageJson: 512 * 1024, count: 80, ttl: 300, signDownloads: 20 };
@@ -465,11 +466,29 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     await rec.ref.delete();
   }
 
+  const maintenanceStats = { sweep: { runs: 0, lastRunMs: null, lastResult: null, lastError: null } };
+  const maintenance = createMaintenance({ admin, db, storage, now, crypto, stats: maintenanceStats, dropUploadByRecord: dropUpload });
+
+  function requireInternalSweep(req, res, next) {
+    const expected = String(process.env.INTERNAL_TOKEN || '');
+    const supplied = String(req.get('INTERNAL_TOKEN') || '');
+    if (!expected || !supplied) return res.status(404).json({ error: 'Not found.' });
+    const a = Buffer.from(expected);
+    const b = Buffer.from(supplied);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return res.status(404).json({ error: 'Not found.' });
+    next();
+  }
+
   const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(next);
   independent = mountIndependent({ app, admin, db, HttpError, bad, wrap, rateLimit, hit, now, crypto, requireAccount });
 
   app.get('/', (req, res) => res.json({ status: 'ok', service: 'teachmate-homework-backend' }));
   app.get('/health', (req, res) => res.json({ status: 'ok' }));
+  app.post('/internal/sweep', requireInternalSweep, wrap(async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(await maintenance.run());
+  }));
+  maintenance.start();
 
 
 
@@ -1221,7 +1240,18 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     const liveId = existing.exists ? existing.data().publishId : null;
     for (const h of history) if (h.status === 'pending' && h.id !== liveId && now() - h.createdAtMs > STALE_PENDING_MS) await dropUpload(h);
 
-    await uploadDoc(u.schoolId, publishId).set({ publishId, assignmentId, schoolId: u.schoolId, teacherId: u.uid, status: 'pending', createdAtMs: now(), resources: manifest });
+    const uploadRef = uploadDoc(u.schoolId, publishId);
+    const uploadSweepRef = db().collection('uploadSweep').doc(sha(uploadRef.path));
+    const uploadBatch = db().batch();
+    uploadBatch.set(uploadRef, { publishId, assignmentId, schoolId: u.schoolId, teacherId: u.uid, status: 'pending', createdAtMs: now(), resources: manifest });
+    uploadBatch.set(uploadSweepRef, {
+      dueAtMs: now() + 24 * 60 * 60 * 1000,
+      uploadPath: uploadRef.path,
+      assignmentPath: assignmentDoc(u.schoolId, assignmentId).path,
+      uploadsCollection: uploadRef.parent.path,
+      assignmentId, publishId, teacherId: u.uid
+    });
+    await uploadBatch.commit();
     const uploads = [];
     for (const [id, m] of Object.entries(manifest)) {
       const signed = await storage.presignPut({ key: m.key, contentType: m.contentType, size: m.size, ttl: LIMITS.ttl });
@@ -1391,6 +1421,8 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
     if ((await db().doc(studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId).get()).exists) throw new HttpError(409, 'closed', 'This homework has already been handed in.');
     stage(req, 'registration');
     const mRef = photoManifestRef(u.schoolId, u.studentId, assignmentId);
+    const submissionPath = studentSubcollection(u, 'homeworkSubmissions') + '/' + assignmentId;
+    const photoSweepRef = db().collection('photoSweep').doc(sha(mRef.path));
     const manifest = {};
     await db().runTransaction(async (tx) => {
       const snap = await tx.get(mRef);
@@ -1410,6 +1442,12 @@ function createApp({ admin, storage, allowedOrigin = '*', now = () => Date.now()
         manifest[p.id] = known[p.id];
       }
       tx.set(mRef, { assignmentId, studentId: u.studentId, uid: u.uid, photos: known, updatedAtMs: now() });
+      tx.set(photoSweepRef, {
+        dueAtMs: now() + createMaintenance.PHOTO_STALE_MS,
+        manifestPath: mRef.path,
+        submissionPath,
+        schoolId: u.schoolId, studentId: u.studentId, assignmentId
+      });
     });
     // Image bytes are sent to this authenticated backend, never directly from the browser to R2.
     res.json({ registered: Object.keys(manifest) });
