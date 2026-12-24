@@ -5,7 +5,8 @@
   var UI = global.TMIndependentUI; var el = UI.el; var D = function () { return global.TMIndependentData; };
 
   function studentCount(cls) {
-    return (UI.state.students || []).filter(function (s) { return s.classes.some(function (c) { return c.classId === cls.id && c.status === 'active'; }); }).length;
+    var n = (UI.state.students || []).filter(function (s) { return s.classes.some(function (c) { return c.classId === cls.id && c.status === 'active'; }); }).length;
+    return UI.state.studentsMore ? n + '+' : n; // the list is paged, so a very large class shows "100+" instead of a wrong number
   }
 
   function form(existing, done) {

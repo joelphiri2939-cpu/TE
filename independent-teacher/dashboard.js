@@ -10,7 +10,7 @@
   UI.sections.overview = function () {
     var S = UI.state; var t = S.teacher;
     var classes = UI.activeClasses();
-    var pending = (S.students || []).filter(function (s) { return s.classes.some(function (c) { return c.status === 'pending'; }); });
+    var pending = S.pendingStudents || [];
     var out = el('div', { class: 'tmi-stack' });
     out.appendChild(el('section', { class: 'tmi-card tmi-hero' },
       el('p', { class: 'tmi-eyebrow', text: 'Independent teacher' }),

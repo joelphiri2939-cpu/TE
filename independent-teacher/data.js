@@ -37,7 +37,10 @@
     createClass: function (c) { return call('POST', '/independent/teacher/classes', c); },
     updateClass: function (id, c) { return call('PUT', '/independent/teacher/classes/' + q(id), c); },
     setClassStatus: function (id, action) { return call('POST', '/independent/teacher/classes/' + q(id) + '/' + action, {}); },
-    listStudents: function () { return call('GET', '/independent/teacher/students'); },
+    identity: function () { return call('GET', '/identity/me'); },
+    listStudents: function (filter, after) {
+      return call('GET', '/independent/teacher/students?filter=' + q(filter || 'all') + (after ? '&after=' + q(after) : ''));
+    },
     decide: function (studentUid, classId, action) {
       return call('POST', '/independent/teacher/students/' + q(studentUid) + '/' + q(classId) + '/' + action, {});
     }
