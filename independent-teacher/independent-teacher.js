@@ -88,18 +88,38 @@
 
   /* Called from the sign-in router before the school screens. Returns true when this workspace should open. */
   UI.shouldEnter = function (user) {
+    if (!user || !user.uid || !global.auth || !global.auth.currentUser ||
+        global.auth.currentUser.uid !== user.uid) {
+      return Promise.reject(new Error('Your sign-in session changed. Please sign in again.'));
+    }
+
+    var pendingChoice = null;
     try {
-      var pending = global.localStorage.getItem('tm_ws_pending');
-      if (pending === 'independent') { global.localStorage.setItem('tm_ws:' + user.uid, 'independent'); global.localStorage.removeItem('tm_ws_pending'); }
-      else if (pending === 'school') { global.localStorage.setItem('tm_ws:' + user.uid, 'school'); global.localStorage.removeItem('tm_ws_pending'); }
-    } catch (e) { /* storage unavailable */ }
-    var pref = null; try { pref = global.localStorage.getItem('tm_ws:' + user.uid); } catch (e) { /* ignore */ }
-    if (pref === 'independent') return Promise.resolve(true);
+      pendingChoice = global.localStorage.getItem('tm_ws_pending');
+      if (pendingChoice === 'independent' || pendingChoice === 'school') {
+        global.localStorage.setItem('tm_ws:' + user.uid, pendingChoice);
+        global.localStorage.removeItem('tm_ws_pending');
+      }
+    } catch (e) { /* local preference is optional; server identity remains authoritative */ }
+
+    var pref = null;
+    try { pref = global.localStorage.getItem('tm_ws:' + user.uid); } catch (e) {}
     if (pref === 'school') return Promise.resolve(false);
-    // No choice made yet: a teacher with no school profile who already activated this workspace goes straight to it.
-    return hasSchoolProfile().then(function (has) {
-      if (has || !global.navigator.onLine) return false;
-      return global.TMIndependentData.me().then(function (r) { return !!r.activated; }).catch(function () { return false; });
+
+    // Never infer account type from localStorage. It is device-local and can be stale,
+    // missing on a new device, or manually modified. The authenticated backend is authoritative.
+    if (global.navigator && global.navigator.onLine === false) {
+      return Promise.reject(new Error('Connect to the internet to verify your account type. Your account has not been changed.'));
+    }
+    return global.TMIndependentData.me().then(function (result) {
+      if (!result || typeof result.activated !== 'boolean') {
+        throw new Error('The account type could not be verified. Please try again.');
+      }
+      if (result.activated) {
+        try { global.localStorage.setItem('tm_ws:' + user.uid, 'independent'); } catch (e) {}
+        return true;
+      }
+      return false;
     });
   };
 

@@ -3371,7 +3371,7 @@ html.tm-lite .tm-fp { animation: none !important; }
       </button>
       <button id="pf-cancel-btn" type="button" onclick="cancelProfileCreation()"
         style="background: rgba(255,255,255,.12); border: 1.5px solid rgba(255,255,255,.3); color: #fff; margin-top: .5rem;">
-        ✕ Cancel
+        ✕ Quit Profile Creation
       </button>
 
     </div><!-- /tm-body -->
@@ -12581,10 +12581,18 @@ async function _routeUser(user) {
         if (await window.TMIndependentUI.shouldEnter(user)) {
           _hideTransitionOverlay();
           currentTeacher = user.email;
-          window.TMIndependentUI.open();
+          await window.TMIndependentUI.open();
           return;
         }
-      } catch (e) { console.warn('[Independent] workspace check skipped:', e.message); }
+      } catch (e) {
+        // A failed identity lookup is not proof of an incomplete school profile.
+        // Fail closed and let the user retry; never route based on stale local state.
+        console.error('[Independent] account verification failed:', e);
+        _hideTransitionOverlay();
+        _showAuthScreen();
+        if (authMsg) authMsg.textContent = e.message || 'Could not verify this account. Please reconnect and try again.';
+        return;
+      }
     }
 
     const localProfile = await getIndexedDB('userProfile', user.uid).catch(() => null);
