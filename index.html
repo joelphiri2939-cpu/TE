@@ -5169,7 +5169,7 @@ async function syncData() {
           // Firestore quota exhaustion is temporary, not a toxic payload.
           // Preserve the queue record without increasing retries and stop this
           // entire sync pass so we do not hammer Firestore or evict valid data.
-          const errorCode = String(err?.code || '').replace(/^firestore\\//, '');
+          const errorCode = String(err?.code || '').replace(/^firestore\//, '');
           if (errorCode === 'resource-exhausted') {
             console.warn('[SyncEngine] Firestore quota exhausted; retaining queue item:', entry.id);
             await setIndexedDB('syncQueue', entry.id, entry);
