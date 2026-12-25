@@ -15,9 +15,10 @@
  */
 
 const PHOTO_STALE_MS = 14 * 24 * 60 * 60 * 1000;   // an answer-photo set nobody handed in
+const REG_STALE_MS = 10 * 60 * 1000;               // a sign-up that never finished
 const LEASE_MS = 4 * 60 * 1000;
 
-function createMaintenance({ admin, db, storage, now, crypto, stats, dropUploadByRecord }) {
+function createMaintenance({ admin, db, storage, now, crypto, stats, uploadDocPath, dropUploadByRecord }) {
   const owner = crypto.randomBytes(6).toString('hex');
   const batchSize = 100;
 
@@ -81,11 +82,41 @@ function createMaintenance({ admin, db, storage, now, crypto, stats, dropUploadB
     return { photoSetsCleared: cleared };
   }
 
+  // 3 ── student sign-ups that stopped half way (Auth user without a finished profile)
+  async function sweepRegistrations() {
+    const snap = await db().collection('independentStudents').where('status', '==', 'creating').limit(batchSize).get();
+    let removed = 0;
+    for (const d of snap.docs) {
+      const x = d.data();
+      if (now() - (Number(x.createdAtMs) || 0) < REG_STALE_MS) continue;
+      try {
+        try { await admin.auth().deleteUser(d.id); } catch (e) { if (!e || e.code !== 'auth/user-not-found') throw e; }
+        await d.ref.delete(); removed += 1;
+      } catch (e) { console.warn('[sweep] registration', d.id, e && e.message); }
+    }
+    return { incompleteSignupsRemoved: removed };
+  }
+
+  // 4 ── rate-limit counters that are past their window
+  async function sweepRateLimits() {
+    let total = 0;
+    for (let i = 0; i < 5; i += 1) {
+      const snap = await db().collection('rateLimits').where('expiresAtMs', '<', now()).limit(300).get();
+      if (snap.empty) break;
+      const batch = db().batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      total += snap.size;
+      if (snap.size < 300) break;
+    }
+    return { rateLimitDocsRemoved: total };
+  }
+
   async function run() {
     if (!(await acquireLease())) return { skipped: 'another instance is sweeping' };
     const result = {};
     try {
-      for (const step of [sweepUploads, sweepPhotos]) {
+      for (const step of [sweepUploads, sweepPhotos, sweepRegistrations, sweepRateLimits]) {
         try { Object.assign(result, await step()); } catch (e) { result[step.name + 'Error'] = String(e && e.message || e).slice(0, 200); console.error('[sweep]', step.name, e); }
       }
       stats.sweep.runs += 1; stats.sweep.lastRunMs = now(); stats.sweep.lastResult = result; stats.sweep.lastError = null;
@@ -102,7 +133,7 @@ function createMaintenance({ admin, db, storage, now, crypto, stats, dropUploadB
   }
   function stop() { if (timer) clearInterval(timer); timer = null; }
 
-  return { run, start, stop, constants: { PHOTO_STALE_MS } };
+  return { run, start, stop, constants: { PHOTO_STALE_MS, REG_STALE_MS } };
 }
 
 module.exports = createMaintenance;
