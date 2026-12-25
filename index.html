@@ -4836,7 +4836,7 @@ function deleteIndexedDB(storeName, key) {
 // ──────────────────────────────────────────────────────────────
 async function initIndexedDB() {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.open('TeachMateDB', 134);
+    const request = indexedDB.open('TeachMateDB', 135);
 
     request.onupgradeneeded = (event) => {
       db = event.target.result;
@@ -4993,6 +4993,7 @@ async function syncData() {
   let syncedCount  = 0;
   let failedCount  = 0;
   let skippedCount = 0;
+  let quotaHit = false;
 
   try {
     const user = auth.currentUser;
@@ -5165,12 +5166,23 @@ async function syncData() {
         } catch (err) {
           console.error('[SyncEngine] Sync failed for item:', entry.id, err.code, err.message);
 
+          // Firestore quota exhaustion is temporary, not a toxic payload.
+          // Preserve the queue record without increasing retries and stop this
+          // entire sync pass so we do not hammer Firestore or evict valid data.
+          const errorCode = String(err?.code || '').replace(/^firestore\\//, '');
+          if (errorCode === 'resource-exhausted') {
+            console.warn('[SyncEngine] Firestore quota exhausted; retaining queue item:', entry.id);
+            await setIndexedDB('syncQueue', entry.id, entry);
+            quotaHit = true;
+            break;
+          }
+
           entry.retries = (entry.retries || 0) + 1;
 
           if (
             entry.retries >= 5 ||
-            err.code === 'invalid-argument' ||
-            err.code === 'permission-denied'
+            errorCode === 'invalid-argument' ||
+            errorCode === 'permission-denied'
           ) {
             console.warn('[SyncEngine] Evicting toxic payload:', entry.id);
             await deleteIndexedDB('syncQueue', entry.id);
@@ -5181,10 +5193,21 @@ async function syncData() {
         }
       }
 
+      if (quotaHit) break;
+
       // Yield between batches — browser breathing room + Firestore rate relief
       if (batchStart + BATCH_SIZE < queue.length) {
         await new Promise(resolve => setTimeout(resolve, BATCH_YIELD));
       }
+    }
+
+    if (quotaHit) {
+      updateSyncStatus('Firestore quota reached — changes remain saved locally', '#ffcc00');
+      _syncBanner(
+        '⚠️ Firestore quota reached. Your pending changes are still saved on this device and will sync when quota is available.',
+        'warning', 8000
+      );
+      return;
     }
 
     console.log(
