@@ -1,0 +1,266 @@
+/* TeachMate Homework — Assignment Creation Studio and diagram editor styles.
+   Visual language: ink, lime and soft grey; bordered cards with a solid drop edge.
+   Everything is scoped to .tma-studio so global TeachMate styles are neutralised. */
+
+.tma-studio{--ink:#191a23;--lime:#b9ff66;--grey:#f3f3f3;--muted:#5d606c;--line:#d9d9de;--red:#b42318;
+  position:fixed;inset:0;z-index:2000;display:flex;flex-direction:column;background:#fff;color:var(--ink);
+  font:400 14px/1.5 'Space Grotesk','Poppins',system-ui,sans-serif;text-align:left;-webkit-font-smoothing:antialiased}
+body > .tma-host > .tma-studio{z-index:950}
+.tma-studio *,.tma-studio *::before{box-sizing:border-box}
+.tma-studio button::after{content:none}
+.tma-studio button,.tma-studio label.tma-btn{font:inherit;width:auto;min-height:0;margin:0;cursor:pointer;transform:none;box-shadow:none;letter-spacing:0;text-transform:none;touch-action:manipulation}
+.tma-studio button:hover{transform:none;box-shadow:none}
+.tma-studio button:disabled{opacity:.4;cursor:not-allowed}
+.tma-studio :focus-visible{outline:3px solid #6aa800;outline-offset:2px}
+.tma-studio h1,.tma-studio h2,.tma-studio h3,.tma-studio h4{margin:0;padding:0;color:var(--ink);text-align:left;font-family:inherit;line-height:1.25;background:none;border:0;text-shadow:none}
+.tma-studio h1{font-size:26px}.tma-studio h2{font-size:22px}.tma-studio h3{font-size:17px}.tma-studio h4{font-size:14px;margin-bottom:8px}
+.tma-studio p{margin:0 0 6px;text-align:left}
+.tma-studio label{position:static;display:block;margin:0;padding:0;background:none;color:var(--ink);font-size:13px;font-weight:600;pointer-events:auto;transform:none}
+.tma-studio input,.tma-studio select,.tma-studio textarea{width:100%;min-width:0;height:auto;min-height:44px;margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:400 15px/1.4 inherit;font-family:inherit;box-shadow:none}
+.tma-studio textarea{resize:vertical;min-height:80px}
+.tma-studio input::placeholder,.tma-studio textarea::placeholder{color:#9a9ca6}
+.tma-studio input:focus,.tma-studio select:focus,.tma-studio textarea:focus{border-color:var(--ink);box-shadow:0 3px 0 var(--ink)}
+.tma-studio input:disabled{background:var(--grey)}
+.tma-studio input[type=checkbox],.tma-studio input[type=radio]{width:20px;height:20px;min-height:0;flex:none;padding:0;accent-color:var(--ink)}
+.tma-studio input[type=range]{min-height:32px;padding:0;border:0;box-shadow:none;width:90px;accent-color:var(--ink)}
+.tma-studio ul,.tma-studio ol{margin:0 0 8px;padding-left:20px}
+.tma-studio.is-message{align-items:center;justify-content:center;gap:14px}
+
+/* top bar, sidebar, workspace, action bar */
+.tma-top{flex:none;display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;border-bottom:1px solid var(--ink)}
+.tma-top-title{flex:1;min-width:0;display:flex;flex-direction:column}
+.tma-top-title strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.tma-status{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tma-status.is-saved{color:#3d7a00}.tma-status.is-failed{color:var(--red);white-space:normal;font-weight:700}
+.tma-body{flex:1;min-height:0;display:flex;position:relative}
+.tma-side{flex:none;width:270px;overflow-y:auto;padding:12px;background:var(--ink);color:#fff}
+.tma-studio .tma-nav,.tma-studio .tma-qlink{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;color:#fff;border-radius:12px}
+.tma-studio .tma-nav{justify-content:space-between;padding:12px;font-weight:600;margin-bottom:4px}
+.tma-studio .tma-nav.is-active{background:var(--lime);color:var(--ink)}
+.tma-nav em{font-style:normal;font-size:11px;min-width:20px;padding:1px 6px;border-radius:99px;background:#fff;color:var(--ink);text-align:center}
+.tma-qlist{margin:0 0 6px 10px;border-left:1px solid #43444f;padding-left:6px}
+.tma-studio .tma-qlink{padding:8px;font-size:12px;color:#d6d7de}
+.tma-studio .tma-qlink.is-active{background:#2e2f3b;color:var(--lime)}
+.tma-qlink b{flex:none;width:18px}.tma-qlink span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tma-qlink i{flex:none;width:8px;height:8px;border-radius:50%;background:#ffb020}
+.tma-scrim{display:none}
+.tma-main{flex:1;min-width:0;overflow-y:auto;overscroll-behavior:contain;padding:20px}
+.tma-content{max-width:880px;margin:0 auto;padding-bottom:40px}
+.tma-bar{flex:none;display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:10px 12px calc(12px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--ink);background:var(--grey)}
+.tma-bar-info{flex:1;font-size:12px;color:var(--muted)}
+
+/* buttons */
+.tma-studio .tma-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 18px;border:1px solid var(--ink);border-radius:14px;background:#fff;color:var(--ink);font-size:14px;font-weight:600;text-align:center}
+.tma-studio .tma-btn-dark{background:var(--ink);color:#fff}
+.tma-studio .tma-btn-lime{background:var(--lime);color:var(--ink);box-shadow:0 3px 0 var(--ink)}
+.tma-studio .tma-btn-light{background:#fff}
+.tma-studio .tma-btn-text{border-color:transparent;background:none;padding:8px 4px;text-decoration:underline;text-underline-offset:3px;font-size:13px}
+.tma-studio .tma-add{margin-top:6px;width:100%}
+.tma-studio .tma-icon{flex:none;width:40px;height:40px;padding:0;border:1px solid var(--ink);border-radius:50%;background:#fff;color:var(--ink);font-size:18px;line-height:1}
+.tma-file-input{position:absolute!important;width:1px!important;height:1px!important;min-height:0!important;opacity:0;pointer-events:none}
+.tma-studio label:focus-within.tma-btn,.tma-studio label:focus-within.tma-upload{outline:3px solid #6aa800}
+
+/* cards and forms */
+.tma-heading{margin-bottom:18px}
+.tma-heading h2{display:inline-block;background:var(--lime);padding:0 8px;border-radius:7px}
+.tma-heading p{margin-top:8px;color:var(--muted)}
+.tma-card,.tma-empty,.tma-sheet{border:1px solid var(--ink);border-radius:24px;padding:22px;background:#fff;box-shadow:0 5px 0 var(--ink);margin-bottom:18px}
+.tma-stack{display:flex;flex-direction:column;gap:16px}
+.tma-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.tma-studio .tma-field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.tma-field.is-wide{grid-column:1/-1}
+.tma-field.has-error input,.tma-field.has-error textarea{border-color:var(--red)}
+.tma-label b{color:var(--red)}
+.tma-hint{font-size:12px;font-weight:400;color:var(--muted)}
+.tma-error{font-size:12px;color:var(--red);font-weight:600}
+.tma-errors{border:1px solid #f1c6c2;background:#fff6f5;color:var(--red);border-radius:12px;padding:10px 10px 10px 30px!important;font-size:13px}
+.tma-studio .tma-check{display:flex;align-items:center;gap:10px;min-height:44px}
+.tma-meta{display:flex;gap:20px;align-items:flex-start;flex-wrap:wrap}.tma-meta .tma-field{width:190px}.tma-meta .tma-check{margin-top:22px}
+.tma-question-head,.tma-actions-row,.tma-row,.tma-key-head{display:flex;align-items:center;gap:8px}
+.tma-question-head{justify-content:space-between;flex-wrap:wrap}
+.tma-actions-row{flex-wrap:wrap}
+.tma-mark{background:var(--lime);border-radius:7px;padding:2px 10px;font-weight:700}
+.tma-type-name{font-size:12px;color:var(--muted)}
+.tma-row{margin-bottom:8px}.tma-row>input[type=text]{flex:1}
+.tma-pair{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
+.tma-badge{flex:none;display:inline-grid;place-items:center;min-width:30px;height:30px;padding:0 6px;border-radius:99px;border:1px solid var(--ink);background:var(--lime);font-weight:700}
+.tma-private{font-size:11px;font-weight:600;background:var(--grey);border-radius:99px;padding:2px 8px;color:var(--muted)}
+.tma-key-item{background:var(--grey);border-radius:16px;padding:14px;margin-bottom:10px}
+.tma-key-head{margin-bottom:10px}.tma-key-head input{flex:1}
+.tma-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.tma-studio .tma-chip{padding:8px 14px;border:1px solid var(--ink);border-radius:99px;background:#fff;color:var(--ink);font-weight:600}
+.tma-studio .tma-chip.is-active{background:var(--ink);color:var(--lime)}
+.tma-studio .tma-upload{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:150px;padding:20px;border:1px dashed var(--ink);border-radius:20px;background:var(--grey);text-align:center;cursor:pointer}
+.tma-upload small{font-weight:400;color:var(--muted)}
+.tma-upload-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--lime);border:1px solid var(--ink);font-size:24px}
+.tma-diagram-card{border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:10px}
+.tmd-figure{display:block;width:100%;max-height:420px}
+.tma-picture{display:block;max-width:100%;max-height:520px;margin:10px auto;border-radius:8px}
+.tma-file{display:flex;align-items:center;gap:12px;padding:10px 14px;border:1px solid var(--ink);border-radius:14px;margin-bottom:8px;font-size:13px}
+.tma-file-name{flex:1;min-width:0;overflow-wrap:anywhere}.tma-file a{color:var(--ink);font-weight:700}
+.tma-total{display:flex;justify-content:space-between;align-items:center;background:var(--ink);color:#fff;border-radius:16px;padding:14px 18px}
+.tma-total strong{font-size:26px;color:var(--lime)}
+.tma-empty{text-align:center;background:var(--grey);padding:40px 22px}
+.tma-empty h3,.tma-empty p{text-align:center;margin-bottom:12px}.tma-empty ul{text-align:left}
+
+/* preview */
+.tma-kicker{display:inline-block;background:var(--lime);border-radius:7px;padding:0 8px;font-weight:700;margin-bottom:8px}
+.tma-pre{white-space:pre-wrap}
+.tma-instructions{white-space:pre-wrap;background:var(--grey);border-radius:14px;padding:14px;margin:14px 0!important}
+.tma-preview-question{border-top:1px solid var(--ink);padding:18px 0}
+.tma-preview-title{display:flex;justify-content:space-between;gap:14px;margin-bottom:6px}
+.tma-preview-title span{flex:none;font-size:12px;color:var(--muted)}
+.tma-studio .tma-preview-options label{display:flex;align-items:center;gap:10px;font-weight:400;font-size:14px;margin:8px 0}
+.tma-preview-match{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.tma-answer-line{display:flex;align-items:center;gap:10px;margin:8px 0}.tma-answer-line>span:first-child{min-width:34px;font-weight:700}
+.tma-studio .tma-answer-line input.is-small{width:56px;flex:none}
+.tma-response{border:1px solid var(--line);border-radius:12px;min-height:54px;padding:12px;color:#8b8e99;margin-top:10px}.tma-response.is-long{min-height:140px}
+
+/* dialog, banner, toast */
+.tma-dialog-back{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(25,26,35,.6)}
+.tma-dialog{width:min(100%,640px);max-height:100%;overflow:auto;background:#fff;border:1px solid var(--ink);border-radius:26px;padding:18px}
+.tma-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:16px}
+.tma-types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tma-studio .tma-type{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:14px;text-align:left;border:1px solid var(--ink);border-radius:20px;box-shadow:0 4px 0 var(--ink);background:var(--grey);color:var(--ink)}
+.tma-studio .tma-type.tma-tone-1{background:var(--lime)}
+.tma-studio .tma-type.tma-tone-2{background:var(--ink);color:#fff}
+.tma-type-icon{font-size:20px}.tma-type small{font-size:11px;opacity:.8}
+.tma-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:10px 14px;background:#fff3d6;border-bottom:1px solid var(--ink)}
+.tma-toast{position:absolute;left:12px;right:12px;bottom:84px;z-index:20;max-width:520px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-radius:16px;background:var(--ink);color:#fff}
+
+/* diagram editor */
+.tmd{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;background:#fff;outline:0}
+.tmd-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:calc(8px + env(safe-area-inset-top,0px)) 10px 8px;background:var(--ink);color:#fff}
+.tmd-top-actions{display:flex;gap:6px;margin-left:auto}
+.tma-studio .tmd-btn{min-width:40px;min-height:38px;padding:6px 10px;border:1px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink);font-size:14px;font-weight:600}
+.tma-studio .tmd-done{background:var(--lime)}
+.tma-studio .tmd-delete{color:var(--red)}
+.tmd-tools{flex:none;display:flex;gap:6px;overflow-x:auto;padding:8px 10px;border-bottom:1px solid var(--ink)}
+.tma-studio .tmd-tool{flex:none;display:flex;flex-direction:column;align-items:center;min-width:60px;padding:6px 8px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font-size:18px;line-height:1.2}
+.tmd-tool small{font-size:10px;white-space:nowrap}
+.tma-studio .tmd-tool.is-active{background:var(--lime);border-color:var(--ink);box-shadow:0 3px 0 var(--ink)}
+.tmd-stage{flex:1;min-height:0;background:#e9e9ee;padding:8px;display:flex;align-items:center;justify-content:center}
+.tmd-canvas{display:block;width:100%;height:100%;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair}
+.tmd-canvas.tmd-tool-select{cursor:default}.tmd-canvas.tmd-tool-pan{cursor:grab}.tmd-handle{cursor:pointer}
+.tmd-props{flex:none;height:190px;max-height:38%;overflow-y:auto;padding:8px 10px calc(10px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--ink);background:var(--grey)}
+.tmd-hint{font-size:12px;color:var(--muted)}
+.tmd-text-row{margin-bottom:8px}
+.tmd-symbols,.tmd-colors{display:flex;gap:6px;overflow-x:auto;padding:4px 0}
+.tmd-style-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.tma-studio .tmd-style-row label{display:flex;align-items:center;gap:6px;font-size:12px}
+.tma-studio .tmd-color{flex:none;width:30px;height:30px;padding:0;border:1px solid #888;border-radius:50%}
+.tma-studio .tmd-color.is-active{outline:3px solid var(--ink);outline-offset:1px}
+.tmd-missing{color:var(--muted);padding:20px}
+
+@media(max-width:800px){
+  .tma-side{position:absolute;top:0;bottom:0;left:0;z-index:3;width:min(82%,300px)}
+  .tma-scrim{display:block;position:absolute;inset:0;z-index:2;background:rgba(25,26,35,.45)}
+  .tma-main{padding:14px 10px}
+  .tma-card,.tma-sheet{padding:16px;border-radius:18px}
+  .tma-bar-info{display:none}.tma-bar .tma-btn{flex:1}
+}
+@media(max-width:560px){
+  .tma-grid,.tma-preview-match,.tma-pair{grid-template-columns:minmax(0,1fr)}
+  .tma-preview-title{flex-direction:column;gap:2px}
+}
+
+.tma-progress{height:14px;border:1px solid var(--ink);border-radius:99px;overflow:hidden;margin:12px 0;background:var(--grey)}
+.tma-progress i{display:block;height:100%;background:var(--lime);transition:width .2s}
+
+.tma-paperadd .tma-row{display:flex;gap:8px;align-items:center}.tma-paperadd input{flex:1;min-width:0}
+.tma-paperpick label{display:flex;gap:8px;align-items:center}
+
+/* Past-paper assignment studio: a dedicated guided sending workflow. */
+.tma-paper-studio{display:grid;gap:16px}
+.tma-paper-hero{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:22px;border-radius:22px;background:#191a23;color:#fff}
+.tma-paper-hero-copy{display:grid;gap:7px;max-width:600px}
+.tma-paper-hero-copy h3{font-size:21px;color:#fff}
+.tma-paper-hero-copy p{color:#d4d5dc;font-size:13px}
+.tma-paper-kicker,.tma-paper-eyebrow{font-size:10px;font-weight:800;letter-spacing:.12em;color:#b9ff66}
+.tma-paper-hero-icon{flex:none;width:64px;height:64px;border-radius:18px;background:#b9ff66;color:#191a23;display:grid;place-items:center;font-size:34px}
+.tma-paper-panel{display:grid;gap:15px;padding:20px;border:1px solid #d9d9de;border-radius:20px;background:#fff;box-shadow:0 3px 0 #191a23}
+.tma-paper-panel-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.tma-paper-panel-head h3{font-size:16px}
+.tma-paper-panel-head p{margin-top:4px;color:#5d606c;font-size:12px}
+.tma-paper-step{flex:none;padding:5px 9px;border-radius:99px;background:#f3f3f3;color:#5d606c;font-size:10px;font-weight:800}
+.tma-paper-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:142px;padding:20px;border:1.5px dashed #858691;border-radius:16px;background:#f8f8f9;text-align:center;cursor:pointer}
+.tma-paper-upload-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:#b9ff66;color:#191a23;font-size:25px}
+.tma-paper-drop small,.tma-paper-file-copy small{color:#5d606c;font-size:12px}
+.tma-paper-selected{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #b9ff66;border-radius:14px;background:#f7ffed}
+.tma-paper-file-icon{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:10px;background:#191a23;color:#b9ff66;font-size:10px;font-weight:900}
+.tma-paper-file-copy{flex:1;min-width:0;display:grid;gap:3px}
+.tma-paper-file-copy strong{overflow-wrap:anywhere;font-size:13px}
+.tma-paper-choices{display:grid;gap:8px}
+.tma-paper-choice{display:flex!important;align-items:center;gap:12px;padding:13px!important;border:1px solid #d9d9de!important;border-radius:14px!important;cursor:pointer}
+.tma-paper-choice.is-selected{border-color:#191a23!important;background:#f7ffed!important}
+.tma-paper-choice input{flex:none!important;width:18px!important;height:18px!important;min-height:18px!important}
+.tma-paper-choice-main{flex:1;min-width:0;display:grid;gap:3px}
+.tma-paper-choice-main strong{overflow-wrap:anywhere}
+.tma-paper-choice-main small{font-size:11px;color:#5d606c;font-weight:400}
+.tma-paper-radio{font-size:11px;font-weight:800;color:#5d606c}
+.tma-paper-choice.is-selected .tma-paper-radio{color:#3d7a00}
+.tma-paper-tip{padding:12px;border-radius:12px;background:#f3f3f3;color:#4b4d56;font-size:12px}
+.tma-paper-empty{padding:14px;border-radius:12px;background:#f3f3f3;color:#5d606c;font-size:13px}
+@media(max-width:560px){.tma-paper-hero{padding:17px}.tma-paper-hero-icon{width:48px;height:48px;font-size:26px}.tma-paper-panel{padding:15px}.tma-paper-selected{flex-wrap:wrap}.tma-paper-file-copy{flex-basis:calc(100% - 60px)}}
+
+/* Shared TeachMate native inline notation editor and one contextual toolbox button. */
+.tmn-editor{width:100%;min-height:92px;padding:12px;border:1.5px solid #cfd8ec;border-radius:14px;background:#fff;color:inherit;font:inherit;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;outline:none}
+.tmn-editor:focus{border-color:#e8590c;box-shadow:0 0 0 3px rgba(232,89,12,.12)}
+.tmn-editor:empty:before{content:'Write your answer here…';color:#8993a8}
+.tma-studio .tmn-editor{border-color:#d9d9de;border-radius:12px;min-height:78px}
+.tma-studio .tmn-editor:focus{border-color:#191a23;box-shadow:0 3px 0 #191a23}
+.tmn-frac{display:inline-flex;vertical-align:middle;flex-direction:column;align-items:stretch;text-align:center;min-width:1.2em;margin:0 .12em;line-height:1.15}
+.tmn-num{display:block;padding:0 .18em .08em;border-bottom:1.5px solid currentColor;min-width:1.2em;min-height:1em}
+.tmn-den{display:block;padding:.08em .18em 0;min-width:1.2em;min-height:1em}
+.tmn-root{display:inline-flex;align-items:stretch;vertical-align:middle;font-size:1.15em;margin:0 .08em}
+.tmn-root-body{border-top:1.5px solid currentColor;padding:0 .16em;min-width:.8em}
+.tmn-matrix{display:inline-flex;flex-direction:column;vertical-align:middle;border-left:2px solid currentColor;border-right:2px solid currentColor;padding:2px 5px;margin:0 .2em;gap:2px}
+.tmn-row{display:flex;gap:10px}.tmn-cell{min-width:1em;text-align:center}
+.tmn-launch{flex:none!important;width:40px!important;height:40px!important;min-height:40px!important;border:1px solid currentColor!important;border-radius:12px!important;background:#fff!important;color:inherit!important;font-size:22px!important;font-weight:800!important;display:inline-grid!important;place-items:center!important;cursor:pointer!important}
+.tmhw-top-actions .tmn-launch{color:var(--accent-d)!important;border-color:var(--line)!important}
+.tmn-panel{position:fixed;z-index:12000;top:calc(62px + env(safe-area-inset-top));right:12px;width:min(420px,calc(100vw - 24px));max-height:min(76dvh,680px);display:grid;grid-template-rows:auto auto minmax(0,1fr);padding:12px;border:1px solid #cfd8ec;border-radius:18px;background:#fff;color:#182033;box-shadow:0 18px 60px rgba(0,0,0,.24)}
+.tmn-panel[hidden]{display:none}
+.tmn-panel-head{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 10px;font-weight:800}
+.tmn-close{width:34px;height:34px;border:0;border-radius:50%;background:#f0f2f7;font-size:22px}
+.tmn-search{width:100%;min-height:42px;padding:9px 12px;border:1px solid #d7deeb;border-radius:11px;font:inherit}
+.tmn-panel-body{overflow:auto;overscroll-behavior:contain;padding:10px 2px 4px;display:grid;align-content:start;gap:14px}
+.tmn-panel-body section{display:grid;gap:8px}
+.tmn-panel-body h4{margin:0;font-size:12px;color:#58647a}
+.tmn-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.tmn-symbol{min-width:0;min-height:42px;padding:6px 3px;border:1px solid #e1e6ef;border-radius:9px;background:#f8faff;color:#172033;font-size:17px;font-weight:600;overflow:hidden}
+.tmn-symbol:active{background:#e7efff}
+@media(max-width:520px){.tmn-panel{top:auto;bottom:calc(12px + env(safe-area-inset-bottom));max-height:72dvh}.tmn-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+/* Past paper: upload and question list inside the past paper question */
+.tma-paper-inline{display:grid;gap:12px;margin-bottom:14px}
+.tma-paper-inline h3{margin:0}
+.tma-breakdown{display:grid;gap:10px}
+.tma-breakdown-row{display:grid;grid-template-columns:minmax(0,1fr) 92px 44px;gap:8px;align-items:end}
+.tma-breakdown-row label{display:grid;gap:4px;min-width:0;font-size:12px;font-weight:700}
+.tma-breakdown-actions{display:flex;flex-wrap:wrap;gap:8px}
+.tma-breakdown-total{margin:0;font-weight:700}
+.tma-paper-inline .tma-paper-drop{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:18px 12px;text-align:center}
+.tma-paper-inline .tma-paper-drop > *{margin:0;max-width:100%}
+
+.tma-quick{border:1px dashed #b8c4be;border-radius:10px;padding:8px 10px;margin:8px 0}
+.tma-quick summary{cursor:pointer;font-weight:700;font-size:13px}
+.tma-quick-text{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #c9d3cf;border-radius:8px;margin:6px 0}
+.tma-breakdown-row.tma-depth-1{margin-left:14px}
+.tma-breakdown-row.tma-depth-2{margin-left:28px}
+.tma-paper-total{display:grid;gap:4px;font-size:12px;font-weight:700;margin-top:8px}
+.tma-breakdown-total.is-ok{color:#0a7a4b}
+.tma-breakdown-total.is-off{color:#b42318}
+
+.tma-breakdown-item{display:grid;gap:6px;padding:8px 0;border-bottom:1px solid #e3e9e6}
+.tma-breakdown-item.tma-depth-1{margin-left:14px}
+.tma-breakdown-item.tma-depth-2{margin-left:28px}
+.tma-breakdown-item .tma-breakdown-row{margin-left:0!important}
+.tma-breakdown-more{display:flex;flex-wrap:wrap;gap:10px}
+.tma-breakdown-more label{display:grid;gap:3px;font-size:12px;font-weight:700}
+.tma-breakdown-more select,.tma-breakdown-more input{font:inherit;padding:6px 8px;border:1px solid #c9d3cf;border-radius:8px;max-width:150px}
+.tma-rule-list{display:grid;gap:6px;margin:8px 0}
+.tma-rule-item{display:flex;align-items:center;gap:8px;font-size:13px}
+.tma-rule-item em{margin-left:auto;font-style:normal;font-size:11px;font-weight:700;color:#6b7280}
+.tma-rule-pick{display:grid;gap:6px}
+.tma-rule-pick label{display:grid;gap:4px;font-size:12px;font-weight:700}
+.tma-rule-pick select{font:inherit;padding:6px 8px;border:1px solid #c9d3cf;border-radius:8px;max-width:120px}
